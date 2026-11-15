@@ -83,6 +83,7 @@
     }
 
     function isShellPage() {
+        if (window.top !== window.self) return false;
         // Pages that must NOT boot the shell:
         //  - tab-content iframes (_tab=1 → _TabLayout has no tab containers)
         //  - login / identity pages (Layout = null)
@@ -145,18 +146,18 @@
         var idx = tabs.findIndex(function (t) { return t.id === id; });
         if (idx < 0) return;
 
+        // Never allow closing fixed tabs
+        if (tabs[idx].fixed) return;
+
         var wasActive = tabs[idx].isActive;
         tabs.splice(idx, 1);
 
-        if (wasActive) {
-            if (tabs.length > 0) {
-                var next = tabs[idx - 1] || tabs[0];
-                activeTabId = next.id;
-                tabs.forEach(function (t) { t.isActive = (t.id === next.id); });
-            } else {
-                // وقتی همه تب‌ها بسته شدند
-                activeTabId = null;
-            }
+        if (tabs.length === 0) {
+            activeTabId = null;
+        } else if (wasActive) {
+            var next = tabs[idx - 1] || tabs[0];
+            activeTabId = next ? next.id : null;
+            tabs.forEach(function (t) { t.isActive = (t.id === activeTabId); });
         }
 
         persist();
@@ -167,43 +168,53 @@
         if (!initialized) return;
         if (!elTabBar) elTabBar = document.getElementById('rhynoTabBar');
         if (!elWorkspace) elWorkspace = document.getElementById('rhynoWorkspace');
-        if (!elTabBar || !elWorkspace) return;
 
         var mainContent = document.getElementById('mainContentArea');
         var tabColumn = document.querySelector('.rhyno-tab-column');
 
+        // State B — Zero tabs open (initial Home load or after closing the last tab):
+        // .rhyno-tab-column and #rhynoWorkspace are strictly hidden (0px height).
+        // #mainContentArea (Desktop Home) is visible flush at the top.
         if (tabs.length === 0) {
-            // ── No dynamic tabs → show server-rendered home dashboard ──
-            // If the user is currently on a non-home page (e.g., navigated
-            // directly to /Settings), redirect to home so the main content
-            // shows the dashboard instead of a stale page.
-            var currentPath = window.location.pathname;
-            if (currentPath !== '/' && currentPath.indexOf('/Home/Index') !== 0 && currentPath.indexOf('/Home') !== 0) {
-                window.location.replace('/');
-                return;
-            }
-            if (mainContent) {
-                mainContent.style.setProperty('display', 'flex', 'important');
+            activeTabId = null;
+            if (tabColumn) {
+                tabColumn.classList.add('is-hidden');
             }
             if (elWorkspace) {
-                elWorkspace.style.setProperty('display', 'none', 'important');
+                elWorkspace.classList.add('is-hidden');
             }
-            // Hide the entire tab-column so it doesn't consume flex space
-            // next to #mainContentArea (Bug 1: Layout Shift / Huge Blank Gap)
-            if (tabColumn) {
-                tabColumn.style.setProperty('display', 'none', 'important');
-            }
-        } else {
-            // ── Dynamic tabs open → hide static body, show workspace ──
             if (mainContent) {
-                mainContent.style.setProperty('display', 'none', 'important');
+                mainContent.classList.remove('is-hidden');
+                mainContent.style.removeProperty('display');
             }
-            if (elWorkspace) {
-                elWorkspace.style.removeProperty('display');
+            if (elTabBar) {
+                elTabBar.innerHTML = '';
             }
-            if (tabColumn) {
-                tabColumn.style.removeProperty('display');
-            }
+            renderWorkspace();
+            syncSidebarActiveState();
+            return;
+        }
+
+        // State A — At least 1 tab is open (tabs.length > 0):
+        // Ensure activeTabId points to a valid tab.
+        if (!activeTabId || !tabs.some(function (t) { return t.id === activeTabId; })) {
+            activeTabId = tabs[0].id;
+            tabs.forEach(function (t) { t.isActive = (t.id === activeTabId); });
+        }
+
+        // #mainContentArea is strictly hidden.
+        if (mainContent) {
+            mainContent.classList.add('is-hidden');
+            mainContent.style.removeProperty('display');
+        }
+        // .rhyno-tab-column and #rhynoWorkspace are strictly visible.
+        if (tabColumn) {
+            tabColumn.classList.remove('is-hidden');
+            tabColumn.style.removeProperty('display');
+        }
+        if (elWorkspace) {
+            elWorkspace.classList.remove('is-hidden');
+            elWorkspace.style.removeProperty('display');
         }
 
         renderTabBar();
@@ -220,11 +231,13 @@
 
         if (tabs.length === 0) {
             barHost.classList.add('rhyno-tab-bar-hidden');
+            elTabBar.innerHTML = '';
             return;
         }
         barHost.classList.remove('rhyno-tab-bar-hidden');
 
         var html = '';
+
         tabs.forEach(function (tab, index) {
             var isActive = tab.id === activeTabId;
             var closeBtn = tab.fixed
@@ -245,6 +258,9 @@
     }
 
     function renderWorkspace() {
+        if (!elWorkspace) elWorkspace = document.getElementById('rhynoWorkspace');
+        if (!elWorkspace) return;
+
         // Removes iframes for closed tabs; keeps DOM node per open tab (state retention)
         var existingFrames = {};
         [].slice.call(elWorkspace.querySelectorAll('iframe.rhyno-tab-frame')).forEach(function (frame) {
@@ -281,7 +297,7 @@
             }
 
             // Visibility: only the active tab is displayed
-            var isActive = tab.id === activeTabId;
+            var isActive = (tab.id === activeTabId);
             frame.style.display = isActive ? '' : 'none';
             frame.classList.toggle('rhyno-tab-frame-active', isActive);
         });
@@ -305,7 +321,10 @@
         document.querySelectorAll('#appSidebar a.menu-item, #appSidebar a.sidebar-link, .rhyno-sidebar a.menu-item, .rhyno-sidebar a.sidebar-link').forEach(function (a) {
             var href = a.getAttribute('href') || '';
             var tabUrl = activeTab ? (activeTab.url || '') : '';
-            if (!tabUrl) return;
+            if (!tabUrl) {
+                a.classList.remove('active');
+                return;
+            }
             var cleanHref = normalizeUrl(href);
             var isMatch = cleanHref === tabUrl ||
                 (tabUrl !== '/' && cleanHref.indexOf(tabUrl) === 0);
@@ -563,18 +582,35 @@
         var restored = null;
         try { restored = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) { restored = null; }
 
+        // Purge any legacy 'home' or '/' tabs from localStorage and sessionStorage
+        function isHomeTab(t) {
+            if (!t) return true;
+            var cleanUrl = normalizeUrl(t.url || '');
+            return t.id === 'home' || cleanUrl === '/' || cleanUrl === '/Home' || cleanUrl === '/Home/Index' || t.title === 'میز کار';
+        }
+
         if (restored && Array.isArray(restored.tabs) && restored.tabs.length > 0) {
-            tabs = restored.tabs;
-            activeTabId = restored.activeTabId;
-            if (!tabs.some(function (t) { return t.id === activeTabId; })) {
-                activeTabId = tabs[0] ? tabs[0].id : null;
-            }
-            tabs.forEach(function (t) { t.isActive = (t.id === activeTabId); });
+            tabs = restored.tabs.filter(function (t) {
+                return t && t.id && !isHomeTab(t);
+            });
+            activeTabId = (restored.activeTabId && !isHomeTab({ id: restored.activeTabId, url: restored.activeTabId }))
+                ? restored.activeTabId
+                : (tabs[0] ? tabs[0].id : null);
         } else {
-            // هیچ تبی پیش‌فرض باز نمی‌شود
             tabs = [];
             activeTabId = null;
         }
+
+        // Also clean up any sessionStorage legacy keys if present
+        try {
+            sessionStorage.removeItem(STORAGE_KEY);
+            sessionStorage.removeItem('rhyno.tabs');
+        } catch (e) { /* ignore */ }
+
+        if (activeTabId && !tabs.some(function (t) { return t.id === activeTabId; })) {
+            activeTabId = tabs[0] ? tabs[0].id : null;
+        }
+        tabs.forEach(function (t) { t.isActive = (t.id === activeTabId); });
 
         persist();
     }
@@ -606,7 +642,12 @@
     // ── Public API ────────────────────────────────────────────────
     window.RhynoTabs = {
         init: init,
-        open: openTab,
+        open: function (url, title, icon, opts) {
+            if (window.top !== window.self && window.parent && window.parent.RhynoTabs && window.parent.RhynoTabs !== window.RhynoTabs) {
+                return window.parent.RhynoTabs.open(url, title, icon, opts);
+            }
+            return openTab(url, title, icon, opts);
+        },
         activate: setActive,
         close: closeTab,
         getTabs: function () { return tabs.slice(); },

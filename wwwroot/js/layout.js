@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Rhyno Layout JS – Minimal bootstrap-free utilities
  * Core functionality (dropdowns, modals, sidebar, confirm, toast) is
  * initialized inline in _Layout.cshtml via window.Rhyno.
@@ -110,4 +110,44 @@
         });
     }
     initDataTables();
+
+    // ── In-Tab Iframe Navigation Delegation ──
+    // When a page is rendered inside a tab iframe, ensure all internal GET navigation links
+    // delegate to parent window.RhynoTabs.open() instead of breaking the iframe shell layout.
+    if (window.top !== window.self) {
+        document.addEventListener('click', function (e) {
+            var link = e.target.closest('a[href]');
+            if (!link) return;
+
+            var href = link.getAttribute('href');
+            if (!href || href === '#' || href.indexOf('javascript:') === 0) return;
+            if (link.hasAttribute('download') || link.hasAttribute('target')) return;
+            if (link.getAttribute('target') === '_blank') return;
+
+            // Do not intercept form submits or elements marked with onclick
+            if (e.defaultPrevented) return;
+            if (link.closest('form')) return;
+            if (link.hasAttribute('data-ajax') || link.hasAttribute('data-ajax-url')) return;
+
+            var parentTabs = (window.parent && window.parent.RhynoTabs) || (window.top && window.top.RhynoTabs);
+            if (parentTabs && typeof parentTabs.open === 'function') {
+                e.preventDefault();
+                var title = link.getAttribute('data-tab-title') || link.getAttribute('title');
+                if (!title) {
+                    var titleEl = link.querySelector('.link-text, .tab-link-text, .widget-title, strong, h1, h2, h3, h4, h5, h6, span');
+                    if (titleEl) title = titleEl.textContent.trim();
+                    if (!title) title = link.textContent.trim();
+                }
+                var icon = link.getAttribute('data-tab-icon') || '';
+                if (!icon) {
+                    var iconEl = link.querySelector('i.bi, .menu-icon');
+                    if (iconEl) {
+                        var cls = (iconEl.className || '').split(/\s+/).filter(function (c) { return c.indexOf('bi-') === 0; });
+                        icon = cls[0] || 'bi-file-earmark';
+                    }
+                }
+                parentTabs.open(href, title || href, icon || 'bi-file-earmark');
+            }
+        });
+    }
 })();

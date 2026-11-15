@@ -646,30 +646,32 @@
                                                                                                                                                                                                                                                 </a>
                                                                                                                                                                                                                                             </div>
                                                                                                                                                                                                                                         </aside>
+            <!-- ═══════════════════════════════════════════════════
+    MAIN CONTENT SHELL — Dashboard & Dynamic Tabs Swappable Host
+    App body is a flex row: [#appSidebar | #mainShellContainer].
+    When the fixed Dashboard tab is active, #mainContentArea is shown.
+    When any dynamic tab is active, #mainContentArea receives .is-hidden
+    while #rhynoWorkspace hosts the tab.
+    ═══════════════════════════════════════════════════════ -->
+            <div class="rhyno-main-shell" id="mainShellContainer">
+                <!-- ═══════════════════════════════════════════════════
+                MULTI-TAB WORKSPACE — Persistent Enterprise Shell
+                Tab bar + iframe stack render here via tab-manager.js.
+                Must be the first child at the top of mainShellContainer.
+                ═══════════════════════════════════════════════════════ -->
+                <div class="rhyno-tab-column is-hidden">
+                    <div class="rhyno-tab-bar-host" id="rhynoTabBarHost" role="tablist" aria-label="تب های باز">
+                        <div class="rhyno-tab-bar" id="rhynoTabBar"></div>
+                    </div>
+                    <div class="rhyno-tab-viewport is-hidden" id="rhynoWorkspace" aria-live="polite"></div>
+                </div>
 
-                                                                                                                                                                                                                                        <!-- ═══════════════════════════════════════════════════
-        MAIN CONTENT — Desktop / Page Content Area
-        ═══════════════════════════════════════════════════════ -->
-                                                                                                                                                                                                                                        <main class="rahkaran-desktop" id="mainContentArea">
-                                                                                                                                                                                                                                            @RenderBody()
-                                                                                                                                                                                                                                        </main>
+                <main class="rahkaran-desktop" id="mainContentArea">
+                    @RenderBody()
+                </main>
+            </div>
 
-                                                                                                                                                                                                                                        <!-- ═══════════════════════════════════════════════════
-        MULTI-TAB WORKSPACE — Persistent Enterprise Shell
-        Tab bar + iframe stack render here via tab-manager.js.
-        Wrapped in a column so the bar spans full width above the
-        viewport (app-body is a flex row: [sidebar | tab-column]).
-        The static @RenderBody() above is hidden once tabs init;
-        the default fixed tab (میز کار) then owns the viewport.
-        ═══════════════════════════════════════════════════════ -->
-                                                                                                                                                                                                                                        <div class="rhyno-tab-column">
-                                                                                                                                                                                                                                            <div class="rhyno-tab-bar-host" id="rhynoTabBarHost" role="tablist" aria-label="تب های باز">
-                                                                                                                                                                                                                                                <div class="rhyno-tab-bar" id="rhynoTabBar"></div>
-                                                                                                                                                                                                                                            </div>
-                                                                                                                                                                                                                                            <div class="rhyno-tab-viewport" id="rhynoWorkspace" aria-live="polite"></div>
-                                                                                                                                                                                                                                        </div>
-
-                                                                                                                                                                                                                                    </div>
+        </div>
 
                                                                                                                                                                                                                                     <!-- Hidden AntiForgery Form -->
                                                                                                                                                                                                                                     <form id="rhGlobalAntiForgery" class="hidden">@Html.AntiForgeryToken()</form>

@@ -148,19 +148,37 @@
 
                     <div class="lts-field">
                         <label><i class="bi bi-bell"></i> نوع و اولویت نامه</label>
-                        <div class="lts-picker" id="priorityPicker">
-                            <button type="button" class="lts-picker-opt active" data-priority="Normal"><i class="bi bi-circle"></i> عادی</button>
-                            <button type="button" class="lts-picker-opt" data-priority="Urgent"><i class="bi bi-exclamation-circle"></i> فوری</button>
-                            <button type="button" class="lts-picker-opt" data-priority="Immediate"><i class="bi bi-lightning-charge"></i> آنی</button>
+                        <div class="lts-picker" id="priorityPicker" data-picker-name="Priority">
+                            <label class="lts-picker-opt active" data-value="Normal">
+                                <input type="radio" name="Priority" value="Normal" class="sr-only" checked />
+                                <i class="bi bi-circle"></i> عادی
+                            </label>
+                            <label class="lts-picker-opt" data-value="Urgent">
+                                <input type="radio" name="Priority" value="Urgent" class="sr-only" />
+                                <i class="bi bi-exclamation-circle"></i> فوری
+                            </label>
+                            <label class="lts-picker-opt" data-value="Immediate">
+                                <input type="radio" name="Priority" value="Immediate" class="sr-only" />
+                                <i class="bi bi-lightning-charge"></i> آنی
+                            </label>
                         </div>
                     </div>
 
                     <div class="lts-field">
                         <label><i class="bi bi-shield-lock"></i> طبقه‌بندی محرمانگی</label>
-                        <div class="lts-picker" id="classificationPicker">
-                            <button type="button" class="lts-picker-opt active" data-classification="Normal"><i class="bi bi-unlock"></i> عادی</button>
-                            <button type="button" class="lts-picker-opt" data-classification="Confidential"><i class="bi bi-lock"></i> محرمانه</button>
-                            <button type="button" class="lts-picker-opt" data-classification="Secret"><i class="bi bi-lock-fill"></i> سری</button>
+                        <div class="lts-picker" id="classificationPicker" data-picker-name="Confidentiality">
+                            <label class="lts-picker-opt active" data-value="Normal">
+                                <input type="radio" name="Confidentiality" value="Normal" class="sr-only" checked />
+                                <i class="bi bi-unlock"></i> عادی
+                            </label>
+                            <label class="lts-picker-opt" data-value="Confidential">
+                                <input type="radio" name="Confidentiality" value="Confidential" class="sr-only" />
+                                <i class="bi bi-lock"></i> محرمانه
+                            </label>
+                            <label class="lts-picker-opt" data-value="Secret">
+                                <input type="radio" name="Confidentiality" value="Secret" class="sr-only" />
+                                <i class="bi bi-lock-fill"></i> سری
+                            </label>
                         </div>
                     </div>
 
@@ -201,6 +219,10 @@
                         <label for="aiLetterInstruction"><i class="bi bi-chat-square-text"></i> راهنمای نگارش</label>
                         <textarea id="aiLetterInstruction" class="lts-textarea lts-ai-prompt" placeholder="مثلاً: نامه‌ای رسمی جهت درخواست مرخصی یا تأیید صورت‌وضعیت بنویس..."></textarea>
                     </div>
+                    <button type="button" id="btn-generate-ai-letter" class="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs transition shadow-sm mb-2">
+                        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 00-2.455 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z"/></svg>
+                        <span>تولید متن نامه با هوش مصنوعی</span>
+                    </button>
                     <div class="lts-ai-actions">
                         <button type="button" class="lts-ai-action active" data-ai-action="draft"><i class="bi bi-magic"></i> پیشنهاد متن رسمی</button>
                         <button type="button" class="lts-ai-action" data-ai-action="tone"><i class="bi bi-spellcheck"></i> بهبود لحن اداری</button>

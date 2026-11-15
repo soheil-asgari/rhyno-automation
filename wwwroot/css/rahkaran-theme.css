@@ -1269,77 +1269,83 @@ html:not(.dark):not(.theme-dark) body.rahkaran-theme.rahkaran-page-view main .va
   overflow: hidden;
 }
 
-.rhyno-tab-bar-host {
-  height: 34px;
-  min-height: 34px;
-  background: rgba(30, 35, 48, 0.85);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  flex-shrink: 0;
-  z-index: 95;
-  position: relative;
-  direction: rtl;
-  scrollbar-width: thin;
+.rhyno-tab-bar-host,
+#rhynoTabBarHost {
+  height: 34px !important;
+  min-height: 34px !important;
+  background: #1e2530 !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.45) !important;
+  display: flex !important;
+  align-items: center !important;
+  padding: 0 8px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  flex-shrink: 0 !important;
+  z-index: 95 !important;
+  position: relative !important;
+  direction: rtl !important;
+  scrollbar-width: thin !important;
+  box-sizing: border-box !important;
 }
 
-.rhyno-tab-bar-host::-webkit-scrollbar {
+.rhyno-tab-bar-host::-webkit-scrollbar,
+#rhynoTabBarHost::-webkit-scrollbar {
   height: 3px;
 }
 
-.rhyno-tab-bar-host::-webkit-scrollbar-thumb {
+.rhyno-tab-bar-host::-webkit-scrollbar-thumb,
+#rhynoTabBarHost::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.25);
   border-radius: 3px;
 }
 
 /* Tab bar inner container — holds the tab pills (rendered by tab-manager.js).
-   Explicit flexbox row prevents any floating / absolute positioning edge cases. */
-#rhynoTabBarHost,
+   Clean horizontal flexbox row with 4px gap and no wrap. */
 .rhyno-tab-bar {
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
-  background-color: #1e2530 !important;
-  width: 100% !important;
-  height: 34px !important;
-  position: relative !important;
-  top: 0 !important;
-  right: 0 !important;
+  gap: 4px !important;
+  flex-wrap: nowrap !important;
   margin: 0 !important;
-  padding: 0 8px !important;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  height: 100% !important;
+  width: max-content !important;
+  min-width: 0 !important;
   box-sizing: border-box !important;
-  overflow-x: auto;
-  overflow-y: hidden;
 }
 
 /* Hidden state — used by tab-manager.js when no tabs are open */
-.rhyno-tab-bar-host.rhyno-tab-bar-hidden {
+.rhyno-tab-bar-host.rhyno-tab-bar-hidden,
+#rhynoTabBarHost.rhyno-tab-bar-hidden {
   display: none !important;
 }
 
 /* Individual tab pill — dense, MDI-style */
 .rhyno-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 8px 0 4px;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-  flex-shrink: 0;
-  max-width: 220px;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px !important;
+  height: 26px !important;
+  padding: 0 8px 0 4px !important;
+  margin: 0 !important;
+  border-radius: 2px !important;
+  background: rgba(0, 0, 0, 0.35) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: rgba(255, 255, 255, 0.9) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  user-select: none !important;
+  transition: background 0.15s, border-color 0.15s, color 0.15s !important;
+  flex-shrink: 0 !important;
+  max-width: 220px !important;
+  position: static !important;
+  box-sizing: border-box !important;
 }
 
 /* Active tab — signature Rahkaran soft yellow highlight, black text */
@@ -1458,20 +1464,22 @@ html:not(.dark):not(.theme-dark) body.rahkaran-theme.rahkaran-page-view main .va
     Holds the iframe stack; only the active tab is visible.
     ═══════════════════════════════════════════════════════════ */
 .rhyno-tab-viewport {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  overflow: hidden;
-  background: #eef2f7;
+  flex: 1 1 0% !important;
+  min-height: calc(100vh - 86px) !important;
+  height: 100% !important;
+  position: relative !important;
+  overflow: hidden !important;
+  background: #eef2f7 !important;
 }
 
 .rhyno-tab-frame {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: #fff;
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 100% !important;
+  border: 0 !important;
+  background: #fff !important;
   opacity: 0;
   transition: opacity 0.18s ease;
   pointer-events: none;
@@ -1570,43 +1578,50 @@ body.rahkaran-tab-content .rahkaran-desktop {
 }
 
 /* ═══════════════════════════════════════════════════════════
-    SHELL INITIALIZED — hide static server-rendered body
-    Once tab-manager.js creates the first tab frame, the static
-    @RenderBody() region is hidden so the tab owns the viewport.
-
-    DEFAULT STATE: tab-column VISIBLE, mainContentArea HIDDEN.
-    This prevents the static Home/Index desktop toolbar and
-    shortcut cards from overlapping the tab bar headers (Bug 1).
-
-    ❗ Scoped to body.rahkaran-is-desktop so the rules do NOT
-       bleed into _TabLayout iframes (which also load this CSS).
+    SHELL CONTAINER & TAB SWITCHING ARCHITECTURE
+    Swappable content host: wraps persistent tab bar / viewport
+    and static #mainContentArea without affecting #appSidebar.
     ═══════════════════════════════════════════════════════════ */
-
-/* Default: show the persistent tab column, hide the static body */
-body.rahkaran-is-desktop .rhyno-tab-column {
-  display: flex !important;
+.rhyno-main-shell {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
 }
 
-body.rahkaran-is-desktop #mainContentArea {
+/* Defensive rule: hidden content areas must collapse to 0 height */
+#mainContentArea.is-hidden,
+.rhyno-tab-column.is-hidden,
+#rhynoWorkspace.is-hidden,
+.is-hidden {
   display: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  overflow: hidden !important;
 }
 
-/* When the shell is not active (e.g. tab-manager.js detects
-   a non-shell page or _tab=1 content), revert to static body */
+/* Active tab column flex layout */
+.rhyno-tab-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* When the shell is in fallback mode (e.g. login or iframe), static body is active */
 body.rahkaran-is-desktop.rhyno-shell-fallback .rhyno-tab-column {
   display: none !important;
+  height: 0 !important;
 }
 
 body.rahkaran-is-desktop.rhyno-shell-fallback #mainContentArea {
   display: flex !important;
 }
-
-/* Keep shell-active rule for tab-column visibility */
-body.rhyno-shell-active .rhyno-tab-column {
-  display: flex !important;
-}
-
-/* ❗ REMOVED: body.rhyno-shell-active #mainContentArea { display: none !important; }
-   #mainContentArea visibility is now toggled by tab-manager.js
-   based on whether any dynamic tabs are open.  When tabs.length === 0
-   the home dashboard is shown; when tabs.length > 0 it is hidden. */

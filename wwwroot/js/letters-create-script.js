@@ -9,4 +9,16 @@
         defaultSubject: replyConfig.defaultSubject ?? '',
         defaultReceiverId: replyConfig.defaultReceiverId ?? ''
     };
+
+    // ─── Segmented radio picker wiring (Priority / Confidentiality) ───
+    document.querySelectorAll('.lts-picker input[type="radio"]').forEach(radio => {
+        radio.addEventListener('change', function () {
+            const container = this.closest('.lts-picker');
+            container.querySelectorAll('.lts-picker-opt').forEach(lbl => {
+                lbl.classList.remove('active');
+            });
+            const activeLabel = this.closest('.lts-picker-opt');
+            if (activeLabel) activeLabel.classList.add('active');
+        });
+    });
 })();

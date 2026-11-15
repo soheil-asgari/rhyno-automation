@@ -1252,6 +1252,23 @@ namespace OfficeAutomation.Migrations.OfficeDb
                     b.ToTable("ContractPaymentScheduleInstallments", (string)null);
                 });
 
+            modelBuilder.Entity("OfficeAutomation.Models.ContractSequence", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LastSequenceNumber")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Year");
+
+                    b.ToTable("ContractSequences", (string)null);
+                });
+
             modelBuilder.Entity("OfficeAutomation.Models.ContractSignatureAuditLog", b =>
                 {
                     b.Property<int>("Id")

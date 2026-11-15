@@ -601,5 +601,45 @@
         }
     });
 
+    // ─── Quick-start modal ───
+    const quickstartModal = document.getElementById('modal-quickstart');
+    const quickstartOpenBtn = document.getElementById('btn-open-quickstart');
+
+    const openQuickstart = () => {
+        if (!quickstartModal) return;
+        quickstartModal.classList.remove('hidden');
+        quickstartModal.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+    };
+
+    const closeQuickstart = () => {
+        if (!quickstartModal) return;
+        quickstartModal.classList.add('hidden');
+        quickstartModal.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+    };
+
+    if (quickstartOpenBtn) {
+        quickstartOpenBtn.addEventListener('click', openQuickstart);
+    }
+
+    if (quickstartModal) {
+        quickstartModal.querySelectorAll('[data-quickstart-close]').forEach(el => {
+            el.addEventListener('click', closeQuickstart);
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !quickstartModal.classList.contains('hidden')) {
+                closeQuickstart();
+            }
+        });
+
+        quickstartModal.addEventListener('click', (e) => {
+            if (e.target === quickstartModal || e.target.classList.contains('bg-slate-900/40')) {
+                closeQuickstart();
+            }
+        });
+    }
+
     applyFilters();
 })();

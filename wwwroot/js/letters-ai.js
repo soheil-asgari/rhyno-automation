@@ -129,6 +129,29 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    // ─── Generate button (Create page) ───
+    const generateAiBtn = document.getElementById("btn-generate-ai-letter");
+    const promptTextarea = document.getElementById("aiLetterInstruction");
+
+    const triggerAiGeneration = async () => {
+        const action = document.querySelector("[data-ai-action].active")?.dataset.aiAction || "draft";
+        const activeBtn = document.querySelector("[data-ai-action].active");
+        if (activeBtn) activeBtn.click();
+    };
+
+    if (generateAiBtn) {
+        generateAiBtn.addEventListener("click", triggerAiGeneration);
+    }
+
+    if (promptTextarea) {
+        promptTextarea.addEventListener("keydown", (e) => {
+            if ((e.key === "Enter" && (e.ctrlKey || e.metaKey)) || (e.key === "Enter" && !e.shiftKey)) {
+                e.preventDefault();
+                triggerAiGeneration();
+            }
+        });
+    }
+
     aiInsertBtn?.addEventListener("click", () => {
         if (!lastAiText) return;
         setEditorBody(lastAiText);
