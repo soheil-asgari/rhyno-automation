@@ -1,0 +1,1294 @@
+@model OfficeAutomation.Modules.Contracting.Application.DTOs.ContractCockpitViewModel
+@using OfficeAutomation.Modules.Contracting.Application.DTOs
+@using OfficeAutomation.Modules.Contracting.Application.Services
+@using OfficeAutomation.Modules.Contracting.Domain.Enums
+@{
+    ViewData["Title"] = $"کاک‌پیت پیمان - {Model.Contract.Title}";
+    var credit = Model.InsuranceCreditSummary;
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/contracting.css" asp-append-version="true" />
+}
+
+<div class="cnt-page space-y-4" dir="rtl" id="contractCockpitApp" data-contract-id="@Model.Contract.Id">
+    @Html.AntiForgeryToken()
+
+    <!-- ۱. هدر بالای کاک‌پیت پیمانکاری -->
+    <div class="cnt-card flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <span class="cnt-badge cnt-badge-info">
+                    ردیف پیمان: @Model.Contract.ContractRowCode
+                </span>
+                <span class="text-xs font-mono text-slate-500 dark:text-slate-400">کارگاه: @Model.Contract.WorkshopCode</span>
+                <span class="cnt-badge @(Model.Contract.Status == ContractingProjectStatus.Active ? "cnt-badge-healthy" : "cnt-badge-neutral")">
+                    @Model.Contract.Status
+                </span>
+                @if (Model.Contract.HasArticle38Clearance)
+                {
+                    <span class="cnt-badge cnt-badge-healthy flex items-center gap-1">
+                        <i class="bi bi-patch-check-fill"></i>
+                        <span>دارای مفاصاحساب ماده ۳۸</span>
+                    </span>
+                }
+            </div>
+            <h1 class="text-base font-bold text-slate-900 dark:text-white mt-1.5 flex items-center gap-2">
+                <i class="bi bi-speedometer2 text-blue-600 dark:text-blue-400"></i>
+                <span>@Model.Contract.Title</span>
+            </h1>
+            <div class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-3 mt-1 flex-wrap">
+                <span>پروژه: <strong class="text-slate-700 dark:text-slate-300">@Model.Contract.ProjectName</strong></span>
+                <span>•</span>
+                <span>کارفرما: <strong class="text-slate-700 dark:text-slate-300">@Model.Contract.EmployerName</strong></span>
+                <span>•</span>
+                <span>شماره قرارداد: <span class="font-mono text-slate-700 dark:text-slate-300">@Model.Contract.ContractNumber</span></span>
+            </div>
+        </div>
+
+        <!-- دکمه‌های اقدام سریع -->
+        <div class="flex items-center gap-2 flex-wrap action-buttons">
+            <button type="button" onclick="window.print()" class="cnt-btn cnt-btn-secondary cnt-btn-sm">
+                <i class="bi bi-printer"></i>
+                <span>چاپ کاردکس</span>
+            </button>
+            <a asp-action="ExportInsuranceCardex" asp-route-id="@Model.Contract.Id" class="cnt-btn cnt-btn-success cnt-btn-sm">
+                <i class="bi bi-file-earmark-excel"></i>
+                <span>خروجی اکسل</span>
+            </a>
+            <button type="button" onclick="triggerAlertEvaluation(@Model.Contract.Id)" class="cnt-btn cnt-btn-amber cnt-btn-sm">
+                <i class="bi bi-bell-fill"></i>
+                <span>ارزیابی فوری هشدارها</span>
+            </button>
+            <a asp-action="Edit" asp-route-id="@Model.Contract.Id" class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                <i class="bi bi-pencil-square"></i>
+                <span>ویرایش پیمان</span>
+            </a>
+            <a asp-action="Index" class="cnt-btn cnt-btn-secondary cnt-btn-sm">
+                بازگشت
+            </a>
+        </div>
+    </div>
+
+    <!-- ۲. بنر گیج‌های سلامت اعتبار بیمه و زمان (Dual Credit Health Banner) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <!-- گیج اعتبار ۶.۶٪ بیمه -->
+        <div class="lg:col-span-7 bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-2">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="bi bi-shield-shaded text-blue-600 dark:text-blue-400"></i>
+                    <span class="text-xs font-bold text-slate-800 dark:text-slate-200">اعتبار ریالی بیمه ماده ۳۸ (سقف ۶.۶٪)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold font-mono tabular-nums @(credit.IsOverrun ? "text-rose-600" : "text-slate-800 dark:text-slate-200")">
+                        @credit.RialUsagePercent.ToString("N1")٪ مصرف شده
+                    </span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold @(credit.HealthStatus switch {
+                        ContractCreditHealthStatus.Healthy => "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300",
+                        ContractCreditHealthStatus.Warning => "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
+                        ContractCreditHealthStatus.Critical => "bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300",
+                        _ => "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300"
+                    })">
+                        @credit.HealthStatus
+                    </span>
+                </div>
+            </div>
+            <!-- Progress Bar -->
+            <div class="w-full h-3 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden flex">
+                @{
+                    var cappedPercent = Math.Min(100m, credit.RialUsagePercent);
+                    var barColor = credit.HealthStatus switch
+                    {
+                        ContractCreditHealthStatus.Healthy => "bg-emerald-500",
+                        ContractCreditHealthStatus.Warning => "bg-amber-500",
+                        ContractCreditHealthStatus.Critical => "bg-rose-500",
+                        _ => "bg-purple-600"
+                    };
+                }
+                <div class="@barColor h-full transition-all duration-500" style="width: @cappedPercent%"></div>
+            </div>
+            <div class="flex justify-between items-center text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                <span>کل مصرف: <strong class="text-slate-800 dark:text-slate-200 font-mono tabular-nums">@ContractingDateHelper.FormatRial(credit.TotalUsedInsuranceAmount)</strong></span>
+                <span>مانده اعتبار: <strong class="text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">@ContractingDateHelper.FormatRial(credit.RemainingInsuranceCredit)</strong></span>
+                <span>سقف مصوب: <strong class="text-blue-600 dark:text-blue-400 font-mono tabular-nums">@ContractingDateHelper.FormatRial(credit.TotalInsuranceCeilingAmount)</strong></span>
+            </div>
+        </div>
+
+        <!-- گیج اعتبار زمانی ردیف پیمان -->
+        <div class="lg:col-span-5 bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-2">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="bi bi-clock-history text-indigo-600 dark:text-indigo-400"></i>
+                    <span class="text-xs font-bold text-slate-800 dark:text-slate-200">اعتبار زمانی ردیف پیمان</span>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold @(credit.TimeHealthStatus switch {
+                    ContractTimeHealthStatus.Healthy => "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300",
+                    ContractTimeHealthStatus.Warning => "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
+                    ContractTimeHealthStatus.Critical => "bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300",
+                    _ => "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-300"
+                })">
+                    @credit.TimeHealthStatus
+                </span>
+            </div>
+            <div class="flex items-baseline justify-between pt-1">
+                <div>
+                    <span class="text-2xl font-black text-slate-900 dark:text-white font-mono tabular-nums">@credit.RemainingDays</span>
+                    <span class="text-xs text-slate-500 mr-1">روز باقیمانده</span>
+                </div>
+                <div class="text-left text-xs">
+                    <div class="text-[11px] text-slate-400">انقضای موثر:</div>
+                    <div class="font-mono font-bold text-slate-800 dark:text-slate-200">@ContractingDateHelper.ToJalaliString(credit.EffectiveEndDate)</div>
+                </div>
+            </div>
+            <div class="text-[11px] text-slate-500 flex justify-between pt-1 border-t border-slate-100 dark:border-slate-700">
+                <span>کل مدت پیمان: <span class="font-mono tabular-nums">@credit.TotalDurationDays روز</span></span>
+                <span>سپری شده: <span class="font-mono tabular-nums">@credit.ElapsedDays روز</span></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ۳. ناوبری ۷ تب کاک‌پیت -->
+    <div class="border-b border-slate-200 dark:border-slate-700">
+        <nav class="flex gap-2 overflow-x-auto text-xs font-medium" id="cockpitTabs">
+            <button type="button" class="tab-btn px-3.5 py-2.5 border-b-2 font-bold text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400 transition flex items-center gap-1.5 whitespace-nowrap" data-target="tab-overview">
+                <i class="bi bi-info-circle"></i>
+                <span>اطلاعات کلی و مالی</span>
+            </button>
+            <button type="button" class="tab-btn px-3.5 py-2.5 border-b-2 text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-800 dark:hover:text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap" data-target="tab-insurance">
+                <i class="bi bi-shield-check"></i>
+                <span>دفتر بیمه و اعتبار ۶.۶٪</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 font-mono">@Model.InsuranceEntries.Count</span>
+            </button>
+            <button type="button" class="tab-btn px-3.5 py-2.5 border-b-2 text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-800 dark:hover:text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap" data-target="tab-clauses">
+                <i class="bi bi-card-checklist"></i>
+                <span>شرایط عمومی و مواد (۴۳۱۱)</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300 font-mono">@Model.Clauses.Count</span>
+            </button>
+            <button type="button" class="tab-btn px-3.5 py-2.5 border-b-2 text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-800 dark:hover:text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap" data-target="tab-amendments">
+                <i class="bi bi-calendar-range"></i>
+                <span>الحاقیه‌ها و تغییرات</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300 font-mono">@Model.Amendments.Count</span>
+            </button>
+            <button type="button" class="tab-btn px-3.5 py-2.5 border-b-2 text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-800 dark:hover:text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap" data-target="tab-guarantees">
+                <i class="bi bi-bank"></i>
+                <span>ضمانت‌نامه‌ها و وثایق</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300 font-mono">@Model.Guarantees.Count</span>
+            </button>
+            <button type="button" class="tab-btn px-3.5 py-2.5 border-b-2 text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-800 dark:hover:text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap" data-target="tab-statements">
+                <i class="bi bi-file-earmark-spreadsheet"></i>
+                <span>صورت‌وضعیت‌های راهکاران</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 font-mono">@Model.ProgressStatements.Count</span>
+            </button>
+            <button type="button" class="tab-btn px-3.5 py-2.5 border-b-2 text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-800 dark:hover:text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap" data-target="tab-alerts">
+                <i class="bi bi-bell"></i>
+                <span>اشتراک هشدارها و لاگ</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-mono">@Model.AlertSubscriptions.Count</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- ۴. محتوای تب‌های ۷گانه -->
+    <div id="tabsContent" class="space-y-4">
+
+        <!-- تب ۱: اطلاعات کلی و مالی -->
+        <div id="tab-overview" class="tab-pane space-y-4">
+            <!-- کارت‌های KPI بالا -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <div class="text-[11px] text-slate-400">مبلغ موثر پیمان</div>
+                    <div class="text-base font-bold text-slate-900 dark:text-white mt-1 font-mono tabular-nums">@ContractingDateHelper.FormatRial(Model.Contract.EffectiveContractAmount)</div>
+                    <div class="text-[10px] text-slate-400 mt-1 font-mono tabular-nums">مبلغ اولیه: @ContractingDateHelper.FormatRial(Model.Contract.InitialContractAmount)</div>
+                </div>
+                <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <div class="text-[11px] text-slate-400">سقف ۶.۶٪ بیمه ماده ۳۸</div>
+                    <div class="text-base font-bold text-blue-600 dark:text-blue-400 mt-1 font-mono tabular-nums">@ContractingDateHelper.FormatRial(credit.TotalInsuranceCeilingAmount)</div>
+                    <div class="text-[10px] text-blue-500 mt-1">پیمانکار: ۱.۶٪ | کارفرما: ۵.۰٪</div>
+                </div>
+                <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <div class="text-[11px] text-slate-400">کل بیمه مصرف‌شده</div>
+                    <div class="text-base font-bold text-slate-900 dark:text-white mt-1 font-mono tabular-nums">@ContractingDateHelper.FormatRial(credit.TotalUsedInsuranceAmount)</div>
+                    <div class="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono tabular-nums">مانده: @ContractingDateHelper.FormatRial(credit.RemainingInsuranceCredit)</div>
+                </div>
+                <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <div class="text-[11px] text-slate-400">اعتبار زمانی ردیف پیمان</div>
+                    <div class="text-base font-bold text-slate-900 dark:text-white mt-1 font-mono tabular-nums">@credit.RemainingDays روز</div>
+                    <div class="text-[10px] text-slate-400 mt-1">تا تاریخ @ContractingDateHelper.ToJalaliString(credit.EffectiveEndDate)</div>
+                </div>
+            </div>
+
+            <!-- تحلیل نرخ سوخت بیمه (Burn-Rate) -->
+            <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+                <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-700">
+                    <div class="flex items-center gap-2">
+                        <i class="bi bi-fire text-amber-500"></i>
+                        <h3 class="text-xs font-bold text-slate-800 dark:text-slate-200">تحلیل هوشمند نرخ سوخت بیمه (Burn-Rate Insight)</h3>
+                    </div>
+                    <span class="text-[11px] text-slate-400">مقایسه مصرف بیمه با صورت‌وضعیت‌های تاییدشده</span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+                    <div class="p-3 rounded-lg bg-blue-50/60 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40">
+                        <div class="text-xs text-slate-500 dark:text-slate-400">درصد مصرف اعتبار بیمه:</div>
+                        <div class="text-xl font-black text-blue-600 dark:text-blue-400 mt-1 font-mono tabular-nums">@credit.RialUsagePercent.ToString("N1")٪</div>
+                    </div>
+                    <div class="p-3 rounded-lg bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40">
+                        <div class="text-xs text-slate-500 dark:text-slate-400">پیشرفت مالی صورت‌وضعیت‌ها:</div>
+                        <div class="text-xl font-black text-slate-800 dark:text-white mt-1 font-mono tabular-nums">@credit.FinancialProgressPercent.ToString("N1")٪</div>
+                    </div>
+                    <div class="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700">
+                        <div class="text-xs text-slate-500 dark:text-slate-400">وضعیت تعادل پیشرفت و بیمه:</div>
+                        <div class="mt-1">
+                            @if (credit.IsInsurancePacingAhead)
+                            {
+                                <span class="px-2.5 py-1 rounded text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                    نامتعادل (مصرف بیمه سریع‌تر)
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="px-2.5 py-1 rounded text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                    متعادل و طبیعی
+                                </span>
+                            }
+                        </div>
+                    </div>
+                </div>
+                @if (credit.IsInsurancePacingAhead)
+                {
+                    <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2">
+                        <i class="bi bi-exclamation-triangle-fill text-amber-500 text-base"></i>
+                        <span>هشدار پیشی گرفتن مصرف بیمه: مصرف بیمه بیش از ۱۵٪ سریع‌تر از پیشرفت مالی و صورت‌وضعیت‌های تاییدشده پروژه صورت گرفته است. پیشنهاد می‌شود لیست‌های بیمه آتی بررسی دقیق شوند.</span>
+                    </div>
+                }
+            </div>
+
+            <!-- مشخصات و شناسنامه تفصیلی پیمان -->
+            <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+                <h3 class="text-xs font-bold text-slate-800 dark:text-slate-200 pb-2 border-b border-slate-100 dark:border-slate-700">شناسنامه فنی و حقوقی قرارداد</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                    <div>
+                        <span class="text-slate-400 block mb-0.5">محل اجرای پروژه:</span>
+                        <span class="font-medium text-slate-800 dark:text-slate-200">@(Model.Contract.ProjectLocation ?? "-")</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block mb-0.5">کد تفصیلی راهکاران:</span>
+                        <span class="font-mono text-slate-800 dark:text-slate-200">@(Model.Contract.RahkaranDetailCode ?? "-")</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block mb-0.5">کد قرارداد راهکاران:</span>
+                        <span class="font-mono text-slate-800 dark:text-slate-200">@(Model.Contract.RahkaranContractCode ?? "-")</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block mb-0.5">تاریخ تحویل زمین:</span>
+                        <span class="font-mono text-slate-800 dark:text-slate-200">@ContractingDateHelper.ToJalaliString(Model.Contract.LandHandoverDate)</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block mb-0.5">تاریخ ابلاغ / امضا:</span>
+                        <span class="font-mono text-slate-800 dark:text-slate-200">@ContractingDateHelper.ToJalaliString(Model.Contract.SignDate)</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block mb-0.5">تاریخ پایان اولیه:</span>
+                        <span class="font-mono text-slate-800 dark:text-slate-200">@ContractingDateHelper.ToJalaliString(Model.Contract.InitialEndDate)</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block mb-0.5">تغییرات مبلغ (الحاقیه‌ها):</span>
+                        <span class="font-mono tabular-nums text-slate-800 dark:text-slate-200">@ContractingDateHelper.FormatRial(Model.Contract.ApprovedAmendmentsDelta)</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block mb-0.5">پیش‌پرداخت قرارداد:</span>
+                        <span class="font-mono tabular-nums text-indigo-600 dark:text-indigo-400 font-bold">@ContractingDateHelper.FormatRial(Model.Contract.AdvancePaymentAmount) (@Model.Contract.AdvancePaymentRate٪)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- تب ۲: دفتر بیمه و لیست‌های ماهانه -->
+        <div id="tab-insurance" class="tab-pane hidden space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-xs font-bold text-slate-800 dark:text-slate-200">دفتر کل لیست‌های ماهانه بیمه تأمین اجتماعی</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">ردیف‌های ابرازی بیمه هر ماه به تفکیک فیش، تعداد نفرات و دستمزد</p>
+                </div>
+                <button type="button" onclick="openNewInsuranceModal()" class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                    <i class="bi bi-plus-lg"></i>
+                    <span>ثبت لیست ماه جدید</span>
+                </button>
+            </div>
+
+            <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+                <table class="w-full text-right text-xs">
+                    <thead class="bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                            <th class="p-3">دوره / ماه</th>
+                            <th class="p-3">شماره فیش/رسید</th>
+                            <th class="p-3">تعداد نفرات</th>
+                            <th class="p-3">مجموع دستمزد مشمول</th>
+                            <th class="p-3">مبلغ بیمه ابرازی</th>
+                            <th class="p-3">وضعیت</th>
+                            <th class="p-3">فیش پرداخت</th>
+                            <th class="p-3 text-center">عملیات</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
+                        @if (!Model.InsuranceEntries.Any())
+                        {
+                            <tr>
+                                <td colspan="8" class="p-6 text-center text-slate-400">هیچ لیست ماهانه‌ای تاکنون ثبت نشده است. برای ثبت اولین ماه از دکمه بالا استفاده کنید.</td>
+                            </tr>
+                        }
+                        @foreach (var entry in Model.InsuranceEntries)
+                        {
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                                <td class="p-3 font-semibold text-slate-900 dark:text-white">@entry.PeriodLabel</td>
+                                <td class="p-3 font-mono tabular-nums text-slate-700 dark:text-slate-300">@(entry.ListReceiptNumber ?? "-")</td>
+                                <td class="p-3 font-mono tabular-nums">@entry.InsuredPersonnelCount نفر</td>
+                                <td class="p-3 font-mono tabular-nums">@ContractingDateHelper.FormatRial(entry.TotalInsurableWages, false)</td>
+                                <td class="p-3 font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">@ContractingDateHelper.FormatRial(entry.DeclaredInsuranceAmount, false)</td>
+                                <td class="p-3">
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold @(entry.Status == InsuranceEntryStatus.Paid ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300")">
+                                        @entry.Status
+                                    </span>
+                                </td>
+                                <td class="p-3">
+                                    @if (!string.IsNullOrEmpty(entry.ReceiptFilePath))
+                                    {
+                                        <a href="@entry.ReceiptFilePath" target="_blank" class="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1">
+                                            <i class="bi bi-file-earmark-arrow-down"></i>
+                                            <span>دانلود فیش</span>
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-slate-400">-</span>
+                                    }
+                                </td>
+                                <td class="p-3 text-center">
+                                    <button type="button" onclick="deleteInsuranceEntry(@entry.Id)" class="p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded transition" title="حذف ردیف">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- تب ۳: شرایط عمومی و مواد قرارداد (نشریه ۴۳۱۱) -->
+        <div id="tab-clauses" class="tab-pane hidden space-y-4">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                    <h3 class="text-xs font-bold text-slate-800 dark:text-slate-200">شرایط عمومی و مواد قرارداد (نشریه ۴۳۱۱)</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">مواد حقوقی، تعهدات پیمانکار/کارفرما، حل اختلاف و شرایط تحویل</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="importStandardClauses(@Model.Contract.Id)" class="cnt-btn cnt-btn-secondary cnt-btn-sm">
+                        <i class="bi bi-cloud-arrow-down"></i>
+                        <span>بارگذاری دسته‌ای نشریه ۴۳۱۱</span>
+                    </button>
+                    <button type="button" onclick="openNewClauseModal()" class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                        <i class="bi bi-plus-lg"></i>
+                        <span>افزودن ماده جدید</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- فیلتر دسته‌بندی مواد -->
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+                <button type="button" onclick="filterClausesByCategory('all')" data-filter="all" class="clause-filter-btn px-2.5 py-1 rounded-lg bg-blue-600 text-white font-medium transition">همه</button>
+                <button type="button" onclick="filterClausesByCategory('General')" data-filter="General" class="clause-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium transition">عمومی</button>
+                <button type="button" onclick="filterClausesByCategory('ContractorObligations')" data-filter="ContractorObligations" class="clause-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium transition">تعهدات پیمانکار</button>
+                <button type="button" onclick="filterClausesByCategory('EmployerObligations')" data-filter="EmployerObligations" class="clause-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium transition">تعهدات کارفرما</button>
+                <button type="button" onclick="filterClausesByCategory('FinancialAndPayment')" data-filter="FinancialAndPayment" class="clause-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium transition">مالی و پرداخت‌ها</button>
+                <button type="button" onclick="filterClausesByCategory('GuaranteesAndInsurance')" data-filter="GuaranteesAndInsurance" class="clause-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium transition">تضمین‌ها و بیمه</button>
+                <button type="button" onclick="filterClausesByCategory('HandoverAndCompletion')" data-filter="HandoverAndCompletion" class="clause-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium transition">تحویل و پایان</button>
+                <button type="button" onclick="filterClausesByCategory('DisputeResolution')" data-filter="DisputeResolution" class="clause-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium transition">حل اختلاف</button>
+            </div>
+
+            <!-- لیست کارت‌های مواد -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3" id="clausesContainer">
+                @if (!Model.Clauses.Any())
+                {
+                    <div class="col-span-2 bg-white dark:bg-slate-800 p-8 rounded-xl border border-slate-200 dark:border-slate-700 text-center text-slate-400 text-xs">
+                        هنوز ماده‌ای برای این قرارداد درج نشده است. می‌توانید با کلیک بر روی «بارگذاری دسته‌ای نشریه ۴۳۱۱» مواد استاندارد را وارد کنید.
+                    </div>
+                }
+                @foreach (var clause in Model.Clauses)
+                {
+                    <div class="clause-card bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-2" data-category="@clause.Category">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 font-mono">
+                                    @clause.ClauseNumber
+                                </span>
+                                <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200">@clause.Title</h4>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="px-1.5 py-0.5 rounded text-[9px] font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">نشریه ۴۳۱۱</span>
+                                <button type="button" onclick="deleteClause(@clause.Id)" class="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded transition" title="حذف ماده">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed text-justify">
+                            @clause.FullText
+                        </p>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- تب ۴: الحاقیه‌ها و تغییرات زمانی/مالی -->
+        <div id="tab-amendments" class="tab-pane hidden space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-xs font-bold text-slate-800 dark:text-slate-200">الحاقیه‌ها و متمم‌های زمانی و مالی</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">افزایش/کاهش مبلغ و تمدید مدت با بازنگری خودکار سقف بیمه</p>
+                </div>
+                <button type="button" onclick="openNewAmendmentModal()" class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                    <i class="bi bi-plus-lg"></i>
+                    <span>ثبت الحاقیه جدید</span>
+                </button>
+            </div>
+
+            <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+                <table class="w-full text-right text-xs">
+                    <thead class="bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                            <th class="p-3">شماره الحاقیه</th>
+                            <th class="p-3">تاریخ ابلاغ</th>
+                            <th class="p-3">تغییر مبلغ (ریال)</th>
+                            <th class="p-3">افزایش مدت</th>
+                            <th class="p-3">پایان جدید موثر</th>
+                            <th class="p-3">موضوع الحاقیه</th>
+                            <th class="p-3">فایل ضمیمه</th>
+                            <th class="p-3 text-center">عملیات</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
+                        @if (!Model.Amendments.Any())
+                        {
+                            <tr>
+                                <td colspan="8" class="p-6 text-center text-slate-400">هیچ الحاقیه‌ای برای این قرارداد ثبت نشده است.</td>
+                            </tr>
+                        }
+                        @foreach (var am in Model.Amendments)
+                        {
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                                <td class="p-3 font-mono font-bold text-slate-900 dark:text-white">@am.AmendmentNumber</td>
+                                <td class="p-3 font-mono">@ContractingDateHelper.ToJalaliString(am.SignDate)</td>
+                                <td class="p-3 font-mono font-bold tabular-nums @(am.AmountDelta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600")">
+                                    @(am.AmountDelta >= 0 ? "+" : "")@ContractingDateHelper.FormatRial(am.AmountDelta)
+                                </td>
+                                <td class="p-3 font-mono tabular-nums">@(am.DurationDeltaDays != 0 ? $"{am.DurationDeltaDays} روز" : "-")</td>
+                                <td class="p-3 font-mono">@ContractingDateHelper.ToJalaliString(am.NewEffectiveEndDate)</td>
+                                <td class="p-3 text-slate-600 dark:text-slate-300">@(am.Description ?? am.Title ?? "-")</td>
+                                <td class="p-3">
+                                    @if (!string.IsNullOrEmpty(am.AttachmentPath))
+                                    {
+                                        <a href="@am.AttachmentPath" target="_blank" class="text-blue-600 hover:underline flex items-center gap-1">
+                                            <i class="bi bi-file-earmark"></i>مشاهده
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-slate-400">-</span>
+                                    }
+                                </td>
+                                <td class="p-3 text-center">
+                                    <button type="button" onclick="deleteAmendment(@am.Id)" class="p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded transition" title="حذف الحاقیه">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- تب ۵: ضمانت‌نامه‌ها و وثایق بانکی -->
+        <div id="tab-guarantees" class="tab-pane hidden space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-xs font-bold text-slate-800 dark:text-slate-200">ضمانت‌نامه‌های بانکی و وثایق قرارداد</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">پیش‌پرداخت، حسن انجام تعهدات و سپرده‌های بیمه ماده ۳۸</p>
+                </div>
+                <button type="button" onclick="openNewGuaranteeModal()" class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                    <i class="bi bi-plus-lg"></i>
+                    <span>ثبت ضمانت‌نامه جدید</span>
+                </button>
+            </div>
+
+            <!-- وضعیت مفاصاحساب ماده ۳۸ -->
+            <div class="bg-teal-50 dark:bg-teal-950/30 p-4 rounded-xl border border-teal-200 dark:border-teal-900 flex items-center justify-between text-xs">
+                <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-lg bg-teal-100 dark:bg-teal-900/50 text-teal-700 dark:text-teal-300 flex items-center justify-center text-lg">
+                        <i class="bi bi-patch-check"></i>
+                    </div>
+                    <div>
+                        <div class="font-bold text-teal-900 dark:text-teal-200">وضعیت مفاصاحساب ماده ۳۸ قانون تأمین اجتماعی:</div>
+                        <div class="text-teal-700 dark:text-teal-300 mt-0.5">
+                            @(Model.Contract.HasArticle38Clearance
+                                ? $"مفاصاحساب اخذ شده است (شماره: {Model.Contract.ClearanceNumber ?? "-"} مورخ {ContractingDateHelper.ToJalaliString(Model.Contract.ClearanceDate)})"
+                                : "مفاصاحساب هنوز اخذ نشده است. ۵٪ سپرده کارفرما تا تسویه نهایی نزد کارفرما ضبط می‌باشد.")
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <span class="px-2.5 py-1 rounded text-[11px] font-bold @(Model.Contract.HasArticle38Clearance ? "bg-teal-200 text-teal-900" : "bg-amber-100 text-amber-800")">
+                        @(Model.Contract.HasArticle38Clearance ? "تسویه شده" : "در انتظار تسویه")
+                    </span>
+                </div>
+            </div>
+
+            <!-- جدول ضمانت‌نامه‌ها -->
+            <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+                <table class="w-full text-right text-xs">
+                    <thead class="bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                            <th class="p-3">نوع ضمانت‌نامه</th>
+                            <th class="p-3">بانک صادرکننده</th>
+                            <th class="p-3">شماره سپام / ضمانت‌نامه</th>
+                            <th class="p-3">مبلغ ضمانت‌نامه (ریال)</th>
+                            <th class="p-3">تاریخ سررسید</th>
+                            <th class="p-3">مانده تا انقضا</th>
+                            <th class="p-3">وضعیت</th>
+                            <th class="p-3">فایل ضمیمه</th>
+                            <th class="p-3 text-center">عملیات</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
+                        @if (!Model.Guarantees.Any())
+                        {
+                            <tr>
+                                <td colspan="9" class="p-6 text-center text-slate-400">هیچ ضمانت‌نامه‌ای ثبت نشده است.</td>
+                            </tr>
+                        }
+                        @foreach (var g in Model.Guarantees)
+                        {
+                            var daysLeft = (int)Math.Max(0, (g.ExpiryDate.Date - DateTime.UtcNow.Date).TotalDays);
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                                <td class="p-3 font-semibold text-slate-900 dark:text-white">@g.GuaranteeType</td>
+                                <td class="p-3">@g.BankName</td>
+                                <td class="p-3 font-mono font-bold">@g.GuaranteeNumber</td>
+                                <td class="p-3 font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">@ContractingDateHelper.FormatRial(g.Amount)</td>
+                                <td class="p-3 font-mono">@ContractingDateHelper.ToJalaliString(g.ExpiryDate)</td>
+                                <td class="p-3">
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono @(daysLeft <= 15 ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800")">
+                                        @daysLeft روز
+                                    </span>
+                                </td>
+                                <td class="p-3">
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">@g.Status</span>
+                                </td>
+                                <td class="p-3">
+                                    @if (!string.IsNullOrEmpty(g.AttachmentPath))
+                                    {
+                                        <a href="@g.AttachmentPath" target="_blank" class="text-blue-600 hover:underline flex items-center gap-1">
+                                            <i class="bi bi-file-earmark-pdf"></i>مشاهده
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-slate-400">-</span>
+                                    }
+                                </td>
+                                <td class="p-3 text-center">
+                                    <button type="button" onclick="deleteGuarantee(@g.Id)" class="p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded transition" title="حذف ضمانت‌نامه">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- تب ۶: صورت‌وضعیت‌های راهکاران و مغایرت‌یابی -->
+        <div id="tab-statements" class="tab-pane hidden space-y-4">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                    <h3 class="text-xs font-bold text-slate-800 dark:text-slate-200">صورت‌وضعیت‌های کارکرد و مغایرت‌یابی کسور قانونی</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">همگام‌سازی مستقیم با نرم‌افزار راهکاران و تطبیق سپرده ۱۰٪، ارزش افزوده ۱۰٪ و بیمه ۵٪</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="openNewStatementModal()" class="cnt-btn cnt-btn-secondary cnt-btn-sm">
+                        <i class="bi bi-plus-lg"></i>
+                        <span>ثبت دستی صورت‌وضعیت</span>
+                    </button>
+                    <button type="button" id="syncRahkaranBtn" onclick="syncRahkaranStatements(@Model.Contract.Id)" class="cnt-btn cnt-btn-success cnt-btn-sm">
+                        <i class="bi bi-arrow-repeat"></i>
+                        <span>همگام‌سازی از راهکاران</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+                <table class="w-full text-right text-xs">
+                    <thead class="bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                            <th class="p-3">شماره صورت‌وضعیت</th>
+                            <th class="p-3">تاریخ</th>
+                            <th class="p-3">مبلغ ناخالص</th>
+                            <th class="p-3">مبلغ تاییدشده</th>
+                            <th class="p-3">سپرده حسن کار (۱۰٪)</th>
+                            <th class="p-3">ارزش افزوده (۱۰٪)</th>
+                            <th class="p-3">سپرده بیمه (۵٪)</th>
+                            <th class="p-3">مغایرت راهکاران</th>
+                            <th class="p-3 text-center">عملیات</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
+                        @if (!Model.ProgressStatements.Any())
+                        {
+                            <tr>
+                                <td colspan="9" class="p-6 text-center text-slate-400">هیچ صورت‌وضعیتی یافت نشد. بر روی «همگام‌سازی از راهکاران» کلیک کنید.</td>
+                            </tr>
+                        }
+                        @foreach (var stmt in Model.ProgressStatements)
+                        {
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                                <td class="p-3 font-mono font-bold text-slate-900 dark:text-white">@stmt.StatementNumber</td>
+                                <td class="p-3 font-mono">@ContractingDateHelper.ToJalaliString(stmt.StatementDate)</td>
+                                <td class="p-3 font-mono tabular-nums">@ContractingDateHelper.FormatRial(stmt.GrossCumulativeAmount, false)</td>
+                                <td class="p-3 font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">@ContractingDateHelper.FormatRial(stmt.ApprovedAmount, false)</td>
+                                <td class="p-3 font-mono tabular-nums">@ContractingDateHelper.FormatRial(stmt.RetentionDeductionAmount, false)</td>
+                                <td class="p-3 font-mono tabular-nums">@ContractingDateHelper.FormatRial(stmt.VatAmount, false)</td>
+                                <td class="p-3 font-mono tabular-nums">@ContractingDateHelper.FormatRial(stmt.EmployerInsuranceWithheldAmount, false)</td>
+                                <td class="p-3">
+                                    @if (stmt.HasDiscrepancy)
+                                    {
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300 cursor-help" title="@stmt.DiscrepancyNotes">
+                                            <i class="bi bi-exclamation-triangle-fill ml-1"></i>مغایرت دارد
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                            تطبیق کامل
+                                        </span>
+                                    }
+                                </td>
+                                <td class="p-3 text-center">
+                                    <button type="button" onclick="deleteStatement(@stmt.Id)" class="p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded transition" title="حذف">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- تب ۷: اشتراک هشدارها و لاگ -->
+        <div id="tab-alerts" class="tab-pane hidden space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-xs font-bold text-slate-800 dark:text-slate-200">اشتراک هشدارهای چندکاناله و لاگ اعلان‌ها</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">دریافت‌کنندگان پیامک و اعلان درون‌برنامه‌ای هنگام نزدیک شدن به سقف بیمه و مهلت زمانی</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="openNewAlertSubModal()" class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                        <i class="bi bi-person-plus"></i>
+                        <span>افزودن دریافت‌کننده</span>
+                    </button>
+                    <button type="button" onclick="triggerAlertEvaluation(@Model.Contract.Id)" class="cnt-btn cnt-btn-amber cnt-btn-sm">
+                        <i class="bi bi-bell-fill"></i>
+                        <span>ارزیابی فوری</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- جدول دریافت‌کنندگان -->
+            <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm space-y-2 p-3">
+                <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 pb-2 border-b">دریافت‌کنندگان فعال هشدارهای این پیمان</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    @if (!Model.AlertSubscriptions.Any())
+                    {
+                        <div class="col-span-3 text-center text-slate-400 text-xs py-4">هیچ کاربری هنوز به عنوان دریافت‌کننده هشدار اضافه نشده است.</div>
+                    }
+                    @foreach (var sub in Model.AlertSubscriptions)
+                    {
+                        var isSms = sub.Channel == AlertChannel.Sms || sub.Channel == AlertChannel.Both;
+                        var isInApp = sub.Channel == AlertChannel.InApp || sub.Channel == AlertChannel.Both;
+                        <div class="p-3 rounded-lg border border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50/50 dark:bg-slate-900/30">
+                            <div>
+                                <div class="font-bold text-slate-900 dark:text-white text-xs">@sub.RecipientFullName</div>
+                                <div class="font-mono text-[11px] text-slate-500 mt-0.5">@sub.MobileNumber</div>
+                                <div class="flex items-center gap-2 mt-1">
+                                    <span class="text-[10px] px-1.5 py-0.2 rounded @(isSms ? "bg-blue-100 text-blue-700" : "bg-slate-200 text-slate-500")">پیامک</span>
+                                    <span class="text-[10px] px-1.5 py-0.2 rounded @(isInApp ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500")">درون‌برنامه‌ای</span>
+                                </div>
+                            </div>
+                            <button type="button" onclick="deleteAlertSub(@sub.Id)" class="p-1 text-rose-500 hover:bg-rose-50 rounded" title="حذف">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- تاریخچه لاگ ارسال هشدارها -->
+            <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+                <div class="p-3 border-b text-xs font-bold text-slate-800 dark:text-slate-200">تاریخچه آخرین هشدارهای ارسال‌شده</div>
+                <table class="w-full text-right text-xs">
+                    <thead class="bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 font-semibold border-b">
+                        <tr>
+                            <th class="p-3">کانال</th>
+                            <th class="p-3">مخاطب</th>
+                            <th class="p-3">متن هشدار</th>
+                            <th class="p-3">وضعیت</th>
+                            <th class="p-3">تاریخ ارسال</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
+                        @if (!Model.AlertLogs.Any())
+                        {
+                            <tr>
+                                <td colspan="5" class="p-6 text-center text-slate-400">تاکنون هشداری ارسال نشده است.</td>
+                            </tr>
+                        }
+                        @foreach (var log in Model.AlertLogs)
+                        {
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                                <td class="p-3 font-semibold">@log.Channel</td>
+                                <td class="p-3 font-mono">@(log.RecipientFullName ?? log.MobileNumber ?? "-")</td>
+                                <td class="p-3 text-slate-600 dark:text-slate-300">@log.MessageBody</td>
+                                <td class="p-3">
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold @(log.IsSuccess ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800")">
+                                        @(log.IsSuccess ? "موفق" : "ناموفق")
+                                    </span>
+                                </td>
+                                <td class="p-3 font-mono text-[11px] text-slate-500">@ContractingDateHelper.ToJalaliString(log.SentAtUtc)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- ================================================================ -->
+<!-- مودال‌ها (Modals)                                                -->
+<!-- ================================================================ -->
+
+<!-- مودال ۱: ثبت ردیف لیست ماهانه بیمه -->
+<div id="newInsuranceModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+    <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div class="p-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
+            <h3 class="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <i class="bi bi-shield-plus text-blue-600"></i>
+                <span>ثبت ردیف لیست ماهانه بیمه تأمین اجتماعی</span>
+            </h3>
+            <button type="button" onclick="closeInsuranceModal()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+        <form id="insuranceEntryForm" onsubmit="submitInsuranceEntryForm(event)" class="p-4 space-y-3 text-xs">
+            <input type="hidden" name="ConstructionContractId" value="@Model.Contract.Id" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">سال *</label>
+                    <input type="number" name="PeriodYear" value="1404" required class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">ماه *</label>
+                    <select name="PeriodMonth" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+                        <option value="1">فروردین</option>
+                        <option value="2">اردیبهشت</option>
+                        <option value="3">خرداد</option>
+                        <option value="4">تیر</option>
+                        <option value="5">مرداد</option>
+                        <option value="6">شهریور</option>
+                        <option value="7">مهر</option>
+                        <option value="8">آبان</option>
+                        <option value="9">آذر</option>
+                        <option value="10">دی</option>
+                        <option value="11">بهمن</option>
+                        <option value="12">اسفند</option>
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">تعداد نفرات مشمول *</label>
+                    <input type="number" name="InsuredPersonnelCount" value="1" min="1" required class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">شماره فیش / رسید پرداخت</label>
+                    <input type="text" name="ListReceiptNumber" placeholder="مثال: ۹۸۷۶۵۴۳۲۱" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-medium mb-1">مجموع دستمزد مشمول لیست (ریال)</label>
+                <input type="number" name="TotalInsurableWages" placeholder="۰" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums" />
+            </div>
+            <div>
+                <label class="block font-medium mb-1">مبلغ بیمه ابرازی لیست (ریال) *</label>
+                <input type="text" id="newInsuranceAmountDisplay" required placeholder="۰" autocomplete="off" class="w-full font-mono text-sm font-bold text-blue-600 dark:text-blue-400 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums" />
+                <input type="hidden" name="DeclaredInsuranceAmount" id="newInsuranceAmount" />
+            </div>
+
+            <!-- بنر هشدار عبور از سقف زنده (Live Overrun Guard) -->
+            <div id="insuranceOverrunAlert" class="hidden p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-900 text-rose-800 dark:text-rose-300 space-y-1">
+                <div class="flex items-center gap-1.5 font-bold">
+                    <i class="bi bi-exclamation-triangle-fill text-rose-600"></i>
+                    <span>هشدار بحرانی عبور از سقف ۶.۶٪ بیمه پیمان!</span>
+                </div>
+                <div class="text-[11px]">
+                    ثبت این مبلغ باعث مازاد سقف قرارداد به میزان <strong id="overrunExceedAmount" class="font-mono tabular-nums text-rose-700 font-bold">۰ ریال</strong> خواهد شد.
+                </div>
+            </div>
+
+            <div id="normalCreditInfo" class="hidden p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 text-[11px] flex justify-between items-center">
+                <span>مانده اعتبار پس از ثبت این ردیف:</span>
+                <span id="newRemainingCreditText" class="font-mono font-bold tabular-nums"></span>
+            </div>
+
+            <div id="overrunAckContainer" class="hidden flex items-center gap-2 pt-1">
+                <input type="checkbox" name="IsOverrunAcknowledged" id="overrunAckCheckbox" value="true" class="rounded border-slate-300 text-rose-600" />
+                <label for="overrunAckCheckbox" class="text-[11px] text-rose-700 dark:text-rose-400 font-bold">آگاهی از اضافه مصرف سقف بیمه و تایید ثبت با مازاد</label>
+            </div>
+
+            <div>
+                <label class="block font-medium mb-1">تصویر یا فایل فیش پرداخت (.pdf, .jpg, .png)</label>
+                <input type="file" name="receiptFile" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-xs text-slate-500 file:mr-0 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t">
+                <button type="button" onclick="closeInsuranceModal()" class="cnt-btn cnt-btn-secondary cnt-btn-sm">انصراف</button>
+                <button type="submit" class="cnt-btn cnt-btn-primary cnt-btn-sm">ثبت ردیف بیمه</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- مودال ۲: افزودن ماده قرارداد -->
+<div id="newClauseModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+    <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b flex justify-between items-center">
+            <h3 class="text-xs font-bold text-slate-900 dark:text-white">افزودن ماده جدید به قرارداد</h3>
+            <button type="button" onclick="closeClauseModal()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+        <form id="clauseForm" onsubmit="submitClauseForm(event)" class="p-4 space-y-3 text-xs">
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">شماره ماده *</label>
+                    <input type="text" name="ClauseNumber" required placeholder="مثال: ماده ۳۸" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">دسته‌بندی</label>
+                    <select name="Category" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+                        <option value="General">عمومی</option>
+                        <option value="ContractorObligations">تعهدات پیمانکار</option>
+                        <option value="EmployerObligations">تعهدات کارفرما</option>
+                        <option value="FinancialAndPayment">مالی و پرداخت‌ها</option>
+                        <option value="GuaranteesAndInsurance">تضمین‌ها و بیمه</option>
+                        <option value="HandoverAndCompletion">تحویل و پایان</option>
+                        <option value="DisputeResolution">حل اختلاف</option>
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block font-medium mb-1">عنوان ماده *</label>
+                <input type="text" name="Title" required placeholder="مثال: بیمه طرح‌های عمرانی و استرداد سپرده" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+            </div>
+            <div>
+                <label class="block font-medium mb-1">متن کامل ماده *</label>
+                <textarea name="FullText" rows="4" required class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"></textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" onclick="closeClauseModal()" class="cnt-btn cnt-btn-secondary cnt-btn-sm">انصراف</button>
+                <button type="submit" class="cnt-btn cnt-btn-primary cnt-btn-sm">ذخیره ماده</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- مودال ۳: ثبت الحاقیه -->
+<div id="newAmendmentModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+    <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b flex justify-between items-center">
+            <h3 class="text-xs font-bold text-slate-900 dark:text-white">ثبت الحاقیه و تغییرات زمانی/مالی</h3>
+            <button type="button" onclick="closeAmendmentModal()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+        <form id="amendmentForm" onsubmit="submitAmendmentForm(event)" class="p-4 space-y-3 text-xs">
+            <input type="hidden" name="ConstructionContractId" value="@Model.Contract.Id" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">شماره الحاقیه *</label>
+                    <input type="text" name="AmendmentNumber" required placeholder="مثال: الحاقیه شماره ۱" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">عنوان / موضوع الحاقیه</label>
+                    <input type="text" name="Title" placeholder="مثال: تمدید مدت و افزایش احجام" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">تاریخ ابلاغ الحاقیه (شمسی)</label>
+                    <input type="text" name="SignDateShamsi" placeholder="1404/08/15" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">تغییر مبلغ (ریال) - مثبت یا منفی</label>
+                    <input type="number" step="1" name="AmountDelta" value="0" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">تمدید مدت (روز)</label>
+                    <input type="number" name="DurationDeltaDays" value="0" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">تاریخ پایان موثر جدید (شمسی)</label>
+                    <input type="text" name="NewEffectiveEndDateShamsi" placeholder="1405/04/20" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-medium mb-1">شرح و علت الحاقیه</label>
+                <textarea name="Description" rows="2" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"></textarea>
+            </div>
+            <div>
+                <label class="block font-medium mb-1">تصویر یا فایل الحاقیه</label>
+                <input type="file" name="attachmentFile" class="w-full text-xs" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" onclick="closeAmendmentModal()" class="cnt-btn cnt-btn-secondary cnt-btn-sm">انصراف</button>
+                <button type="submit" class="cnt-btn cnt-btn-primary cnt-btn-sm">ثبت الحاقیه</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- مودال ۴: ثبت ضمانت‌نامه -->
+<div id="newGuaranteeModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+    <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b flex justify-between items-center">
+            <h3 class="text-xs font-bold text-slate-900 dark:text-white">ثبت ضمانت‌نامه بانکی جدید</h3>
+            <button type="button" onclick="closeGuaranteeModal()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+        <form id="guaranteeForm" onsubmit="submitGuaranteeForm(event)" class="p-4 space-y-3 text-xs">
+            <input type="hidden" name="ConstructionContractId" value="@Model.Contract.Id" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">نوع ضمانت‌نامه *</label>
+                    <select name="GuaranteeType" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+                        <option value="پیش‌پرداخت">پیش‌پرداخت</option>
+                        <option value="حسن انجام تعهدات">حسن انجام تعهدات</option>
+                        <option value="شرکت در مناقصه">شرکت در مناقصه</option>
+                        <option value="استرداد کسور وجه‌الضمان">استرداد کسور وجه‌الضمان</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">شماره ضمانت‌نامه / سپام *</label>
+                    <input type="text" name="GuaranteeNumber" required class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">نام بانک *</label>
+                    <input type="text" name="BankName" required placeholder="مثال: بانک ملت" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">مبلغ ضمانت‌نامه (ریال) *</label>
+                    <input type="number" step="1" name="Amount" required class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">تاریخ صدور (شمسی)</label>
+                    <input type="text" name="IssueDateShamsi" placeholder="1404/01/15" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">تاریخ سررسید / انقضا (شمسی) *</label>
+                    <input type="text" name="ExpiryDateShamsi" required placeholder="1405/01/15" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-medium mb-1">تصویر ضمانت‌نامه</label>
+                <input type="file" name="attachmentFile" class="w-full text-xs" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" onclick="closeGuaranteeModal()" class="cnt-btn cnt-btn-secondary cnt-btn-sm">انصراف</button>
+                <button type="submit" class="cnt-btn cnt-btn-primary cnt-btn-sm">ثبت ضمانت‌نامه</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- مودال ۵: ثبت دستی صورت‌وضعیت -->
+<div id="newStatementModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+    <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b flex justify-between items-center">
+            <h3 class="text-xs font-bold text-slate-900 dark:text-white">ثبت دستی صورت‌وضعیت کارکرد</h3>
+            <button type="button" onclick="closeStatementModal()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+        <form id="statementForm" onsubmit="submitStatementForm(event)" class="p-4 space-y-3 text-xs">
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">شماره صورت‌وضعیت *</label>
+                    <input type="text" name="StatementNumber" required placeholder="مثال: ۱" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">تاریخ صورت‌وضعیت (شمسی)</label>
+                    <input type="text" name="StatementDateShamsi" placeholder="1404/05/01" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-medium mb-1">مبلغ ناخالص تجمعی (ریال)</label>
+                    <input type="text" name="GrossCumulativeAmount" placeholder="۰" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums" />
+                </div>
+                <div>
+                    <label class="block font-medium mb-1">مبلغ تاییدشده خالص (ریال) *</label>
+                    <input type="text" name="ApprovedAmount" required placeholder="۰" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums font-bold text-blue-600" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-medium mb-1">شماره سند راهکاران (در صورت وجود)</label>
+                <input type="text" name="RahkaranVoucherNumber" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" onclick="closeStatementModal()" class="cnt-btn cnt-btn-secondary cnt-btn-sm">انصراف</button>
+                <button type="submit" class="cnt-btn cnt-btn-success cnt-btn-sm">ثبت صورت‌وضعیت</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- مودال ۶: افزودن دریافت‌کننده هشدار -->
+<div id="newAlertSubModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+    <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b flex justify-between items-center">
+            <h3 class="text-xs font-bold text-slate-900 dark:text-white">افزودن دریافت‌کننده هشدارهای هوشمند</h3>
+            <button type="button" onclick="closeAlertSubModal()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+        <form id="alertSubForm" onsubmit="submitAlertSubForm(event)" class="p-4 space-y-3 text-xs">
+            <input type="hidden" id="alertRecipientUserId" />
+            <div class="relative">
+                <label class="block font-medium mb-1">جستجوی کاربر سیستم</label>
+                <input type="text" id="alertUserSearchInput" placeholder="نام یا شماره موبایل را تایپ کنید..." autocomplete="off" class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                <div id="alertUserSearchResults" class="hidden absolute top-full right-0 left-0 mt-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl z-20 max-h-48 overflow-y-auto"></div>
+            </div>
+            <div>
+                <label class="block font-medium mb-1">نام و نام خانوادگی مخاطب *</label>
+                <input type="text" id="alertRecipientName" required class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+            </div>
+            <div>
+                <label class="block font-medium mb-1">شماره موبایل دریافت پیامک *</label>
+                <input type="text" id="alertRecipientMobile" required placeholder="09xxxxxxxxx" class="w-full font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums" />
+            </div>
+            <div class="space-y-2 pt-1">
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" id="alertSubSms" checked class="rounded border-slate-300 text-blue-600" />
+                    <label for="alertSubSms" class="text-xs">ارسال پیامک (SMS)</label>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" id="alertSubInApp" checked class="rounded border-slate-300 text-emerald-600" />
+                    <label for="alertSubInApp" class="text-xs">ارسال اعلان درون‌برنامه‌ای (زنگوله)</label>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" onclick="closeAlertSubModal()" class="cnt-btn cnt-btn-secondary cnt-btn-sm">انصراف</button>
+                <button type="submit" class="cnt-btn cnt-btn-primary cnt-btn-sm">ثبت دریافت‌کننده</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ================================================================ -->
+<!-- بخش چاپ کاردکس و برگه خلاصه مدیریتی (@@media print)                 -->
+<!-- ================================================================ -->
+<div id="printExecutiveSummary" class="hidden p-6 space-y-4 text-black bg-white" dir="rtl">
+    <!-- هدر رسمی برگه چاپ -->
+    <div class="flex justify-between items-center border-b-2 border-slate-900 pb-3">
+        <div>
+            <div class="text-xs text-slate-500">سامانه جامع اتوماسیون اداری و مالی راینو</div>
+            <h2 class="text-lg font-black text-slate-900 mt-0.5">کاردکس مدیریتی مشخصات، ضرایب قانونی و اعتبارات بیمه پیمان</h2>
+            <div class="text-xs text-slate-600 mt-1">پروژه: <strong>@Model.Contract.ProjectName</strong> | کارفرما: <strong>@Model.Contract.EmployerName</strong></div>
+        </div>
+        <div class="text-left text-xs font-mono space-y-1">
+            <div>شماره قرارداد: <strong>@Model.Contract.ContractNumber</strong></div>
+            <div>کد کارگاه: <strong>@Model.Contract.WorkshopCode</strong> | ردیف: <strong>@Model.Contract.ContractRowCode</strong></div>
+            <div>تاریخ چاپ: <strong>@ContractingDateHelper.ToJalaliString(DateTime.UtcNow)</strong></div>
+        </div>
+    </div>
+
+    <!-- جدول مشخصات عمومی و مواعد زمانی -->
+    <table class="w-full text-right text-xs border border-slate-300">
+        <tr class="bg-slate-100 font-bold">
+            <td class="p-2 border border-slate-300 w-1/4">موضوع پیمان:</td>
+            <td class="p-2 border border-slate-300" colspan="3">@Model.Contract.Title</td>
+        </tr>
+        <tr>
+            <td class="p-2 border border-slate-300 font-medium">تاریخ ابلاغ / امضا:</td>
+            <td class="p-2 border border-slate-300 font-mono">@ContractingDateHelper.ToJalaliString(Model.Contract.SignDate)</td>
+            <td class="p-2 border border-slate-300 font-medium">تاریخ تحویل زمین:</td>
+            <td class="p-2 border border-slate-300 font-mono">@ContractingDateHelper.ToJalaliString(Model.Contract.LandHandoverDate)</td>
+        </tr>
+        <tr>
+            <td class="p-2 border border-slate-300 font-medium">مدت اولیه پیمان:</td>
+            <td class="p-2 border border-slate-300 font-mono">@Model.Contract.InitialDurationDays روز</td>
+            <td class="p-2 border border-slate-300 font-medium">تاریخ پایان مؤثر (با الحاقیه‌ها):</td>
+            <td class="p-2 border border-slate-300 font-mono font-bold">@ContractingDateHelper.ToJalaliString(credit.EffectiveEndDate) (@credit.RemainingDays روز مانده)</td>
+        </tr>
+    </table>
+
+    <!-- جدول تفکیک مالی و ضرایب قانونی ماده ۳۸ -->
+    <div>
+        <h3 class="text-xs font-bold text-slate-900 mb-1 border-r-4 border-blue-600 pr-2">تفکیک مبالغ، ضرایب قانونی و تعهدات بیمه پیمان</h3>
+        <table class="w-full text-right text-xs border border-slate-300">
+            <thead class="bg-slate-100 font-bold">
+                <tr>
+                    <th class="p-2 border border-slate-300">عنوان آیتم مالی</th>
+                    <th class="p-2 border border-slate-300">درصد مصوب</th>
+                    <th class="p-2 border border-slate-300">مبلغ ریالی</th>
+                    <th class="p-2 border border-slate-300">توضیحات و مرجع قانونی</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="p-2 border border-slate-300 font-bold">مبلغ مؤثر نهایی قرارداد</td>
+                    <td class="p-2 border border-slate-300 font-mono text-center">۱۰۰٪</td>
+                    <td class="p-2 border border-slate-300 font-mono font-bold">@ContractingDateHelper.FormatRial(Model.Contract.EffectiveContractAmount)</td>
+                    <td class="p-2 border border-slate-300 text-slate-600">مبلغ اولیه + تغییرات مصوب الحاقیه‌ها</td>
+                </tr>
+                <tr>
+                    <td class="p-2 border border-slate-300">سهم بیمه پیمانکار</td>
+                    <td class="p-2 border border-slate-300 font-mono text-center">@Model.Contract.ContractorInsuranceRate٪</td>
+                    <td class="p-2 border border-slate-300 font-mono">@ContractingDateHelper.FormatRial(Model.Contract.ContractorInsuranceAmount)</td>
+                    <td class="p-2 border border-slate-300 text-slate-600">پرداختی از محل لیست‌های ماهانه پرسنل کارگاه</td>
+                </tr>
+                <tr>
+                    <td class="p-2 border border-slate-300">سپرده بیمه نزد کارفرما</td>
+                    <td class="p-2 border border-slate-300 font-mono text-center">@Model.Contract.EmployerInsuranceRate٪</td>
+                    <td class="p-2 border border-slate-300 font-mono">@ContractingDateHelper.FormatRial(Model.Contract.EmployerInsuranceAmount)</td>
+                    <td class="p-2 border border-slate-300 text-slate-600">کسور صورت‌وضعیت‌ها تا اخذ مفاصاحساب ماده ۳۸</td>
+                </tr>
+                <tr class="bg-blue-50 font-bold">
+                    <td class="p-2 border border-slate-300">سقف کل بیمه قرارداد (ماده ۳۸)</td>
+                    <td class="p-2 border border-slate-300 font-mono text-center">@Model.Contract.TotalInsuranceRate٪</td>
+                    <td class="p-2 border border-slate-300 font-mono text-blue-700">@ContractingDateHelper.FormatRial(credit.TotalInsuranceCeilingAmount)</td>
+                    <td class="p-2 border border-slate-300 text-blue-800">حداکثر سقف مجاز پرداخت بیمه به تامین اجتماعی</td>
+                </tr>
+                <tr>
+                    <td class="p-2 border border-slate-300">سپرده حسن انجام کار</td>
+                    <td class="p-2 border border-slate-300 font-mono text-center">@Model.Contract.GoodPerformanceRetentionRate٪</td>
+                    <td class="p-2 border border-slate-300 font-mono">@ContractingDateHelper.FormatRial(Model.Contract.GoodPerformanceRetentionAmount)</td>
+                    <td class="p-2 border border-slate-300 text-slate-600">کسر ۱۰٪ از هر صورت‌وضعیت تا تحویل موقت/قطعی</td>
+                </tr>
+                <tr>
+                    <td class="p-2 border border-slate-300">مالیات بر ارزش افزوده</td>
+                    <td class="p-2 border border-slate-300 font-mono text-center">@Model.Contract.VatRate٪</td>
+                    <td class="p-2 border border-slate-300 font-mono">@ContractingDateHelper.FormatRial(Model.Contract.VatAmount)</td>
+                    <td class="p-2 border border-slate-300 text-slate-600">اضافه شونده به مبلغ ناخالص کارکرد پیمانکار</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- وضعیت مصرف اعتبار ۶.۶٪ بیمه -->
+    <div class="border border-slate-300 p-3 rounded-lg bg-slate-50 space-y-1.5 text-xs">
+        <div class="flex justify-between items-center font-bold">
+            <span>وضعیت لحظه‌ای مصرف اعتبار بیمه:</span>
+            <span class="font-mono">@credit.RialUsagePercent.ToString("N1")٪ مصرف شده (@credit.HealthStatus)</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-[11px]">
+            <div>کل بیمه مصرف‌شده: <strong class="font-mono">@ContractingDateHelper.FormatRial(credit.TotalUsedInsuranceAmount)</strong></div>
+            <div>مانده اعتبار ریالی: <strong class="font-mono text-emerald-700">@ContractingDateHelper.FormatRial(credit.RemainingInsuranceCredit)</strong></div>
+            <div>پیشرفت مالی صورت‌وضعیت‌ها: <strong class="font-mono">@credit.FinancialProgressPercent.ToString("N1")٪</strong></div>
+        </div>
+        <div class="text-[11px] text-slate-600 pt-1 border-t border-slate-200">
+            وضعیت مفاصاحساب ماده ۳۸: <strong>@(Model.Contract.HasArticle38Clearance ? $"تسویه شده (نامه {Model.Contract.ClearanceNumber} مورخ {Model.Contract.ClearanceDateShamsi})" : "در حال اجرا - در انتظار اخذ مفاصاحساب نهایی")</strong>
+        </div>
+    </div>
+
+    <!-- جدول خلاصه آخرین لیست‌های ماهانه بیمه -->
+    @if (Model.InsuranceEntries.Any())
+    {
+        <div>
+            <h3 class="text-xs font-bold text-slate-900 mb-1 border-r-4 border-slate-700 pr-2">خلاصه لیست‌های ماهانه ثبت‌شده بیمه تأمین اجتماعی</h3>
+            <table class="w-full text-right text-xs border border-slate-300">
+                <thead class="bg-slate-100 font-bold">
+                    <tr>
+                        <th class="p-1.5 border border-slate-300">دوره / ماه</th>
+                        <th class="p-1.5 border border-slate-300">شماره رسید</th>
+                        <th class="p-1.5 border border-slate-300">تعداد نفرات</th>
+                        <th class="p-1.5 border border-slate-300">دستمزد مشمول</th>
+                        <th class="p-1.5 border border-slate-300">بیمه ابرازی</th>
+                        <th class="p-1.5 border border-slate-300">وضعیت</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in Model.InsuranceEntries.Take(8))
+                    {
+                        <tr>
+                            <td class="p-1.5 border border-slate-300">@entry.PeriodLabel</td>
+                            <td class="p-1.5 border border-slate-300 font-mono">@(entry.ListReceiptNumber ?? "-")</td>
+                            <td class="p-1.5 border border-slate-300 font-mono">@entry.InsuredPersonnelCount نفر</td>
+                            <td class="p-1.5 border border-slate-300 font-mono">@ContractingDateHelper.FormatRial(entry.TotalInsurableWages, false)</td>
+                            <td class="p-1.5 border border-slate-300 font-mono font-bold">@ContractingDateHelper.FormatRial(entry.DeclaredInsuranceAmount, false)</td>
+                            <td class="p-1.5 border border-slate-300">@entry.Status</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <!-- بلوک امضاها -->
+    <div class="grid grid-cols-3 gap-6 pt-10 text-center text-xs">
+        <div class="border-t border-slate-400 pt-2">
+            <span class="font-bold">مدیر پروژه و کارگاه</span>
+            <div class="text-[10px] text-slate-400 mt-6">امضا و تاریخ</div>
+        </div>
+        <div class="border-t border-slate-400 pt-2">
+            <span class="font-bold">امور قراردادها و بیمه</span>
+            <div class="text-[10px] text-slate-400 mt-6">امضا و تاریخ</div>
+        </div>
+        <div class="border-t border-slate-400 pt-2">
+            <span class="font-bold">مدیر مالی و حسابداری</span>
+            <div class="text-[10px] text-slate-400 mt-6">امضا و تاریخ</div>
+        </div>
+    </div>
+</div>
+
+<style>
+    @@media print {
+        /* مخفی کردن سایدبار، ناوبری‌ها، هدر، تب‌ها و مودال‌ها در زمان پرینت */
+        nav, aside, header, footer, #cockpitTabs, .action-buttons, button, .no-print, #cockpitToastContainer,
+        #newInsuranceModal, #newClauseModal, #newAmendmentModal, #newGuaranteeModal, #newStatementModal, #newAlertSubModal,
+        #tabsContent, .tab-pane, .container-fluid > div:first-child, .grid.grid-cols-1.lg\:grid-cols-12 {
+            display: none !important;
+        }
+
+        body, html, #contractCockpitApp {
+            background: white !important;
+            color: black !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            font-size: 10pt !important;
+        }
+
+        #printExecutiveSummary {
+            display: block !important;
+        }
+
+        @@page {
+            size: A4 portrait;
+            margin: 12mm 10mm;
+        }
+    }
+
+    @@media screen {
+        #printExecutiveSummary {
+            display: none;
+        }
+    }
+</style>
+
+@section Scripts {
+    <script src="~/js/contracting-details.js"></script>
+}

@@ -34,12 +34,8 @@ namespace OfficeAutomation.Services.Security
             var profile = _currentUserContextAccessor.CurrentProfile ?? await _currentUserContextAccessor.GetAccessProfileAsync(cancellationToken);
             if (profile == null)
             {
-                // No access profile available (e.g. user not found or no roles assigned).
-                // Do NOT filter out all records — that would make the index/list views
-                // appear empty even though data exists. Return the query unfiltered so
-                // the user can still see records. Tenant isolation is already enforced
-                // at the schema level (schema-per-tenant), so this is safe.
-                return query;
+                // Fail-closed security: if the caller has no access profile, do not expose any data.
+                return query.Where(_ => false);
             }
 
             if (profile.HasGlobalAccess)

@@ -69,6 +69,16 @@ namespace OfficeAutomation.Services.Security
             new() { Key = "Contract.Admin", DisplayName = "مدیریت پیشرفته قراردادها", Category = "قراردادها", Description = "دسترسی به عملیات مدیریتی مانند بازپرداخت درآمد معوق." },
             new() { Key = "Contract.Amendment", DisplayName = "مدیریت اصلاحیه‌ها", Category = "قراردادها", Description = "ایجاد و اعمال اصلاحیه، الحاقیه و تمدید قراردادها." },
             new() { Key = "Notification.AlertSettings", DisplayName = "تنظیمات اعلان‌ها", Category = "قراردادها", Description = "مدیریت نحوه دریافت اعلان‌های سیستمی." },
+
+            // ── Contracting Module (پیمانکاری ساختمانی) ───────────────
+            new() { Key = "Contracting.View", DisplayName = "مشاهده پیمانکاری", Category = "پیمانکاری", Description = "مشاهده قراردادها و اطلاعات پیمانکاری ساختمانی." },
+            new() { Key = "Contracting.Create", DisplayName = "ایجاد قرارداد پیمانکاری", Category = "پیمانکاری", Description = "ایجاد قراردادهای پیمانکاری جدید." },
+            new() { Key = "Contracting.Edit", DisplayName = "ویرایش قرارداد پیمانکاری", Category = "پیمانکاری", Description = "ویرایش قراردادهای پیمانکاری موجود." },
+            new() { Key = "Contracting.Delete", DisplayName = "حذف قرارداد پیمانکاری", Category = "پیمانکاری", Description = "حذف قراردادهای پیمانکاری." },
+            new() { Key = "Contracting.ManageInsurance", DisplayName = "مدیریت بیمه پیمان", Category = "پیمانکاری", Description = "مدیریت و ثبت لیست‌های بیمه ماهانه و کنترل سقف بیمه ماده ۳۸." },
+            new() { Key = "Contracting.SyncRahkaran", DisplayName = "همگام‌سازی راهکاران", Category = "پیمانکاری", Description = "همگام‌سازی صورت‌وضعیت‌ها و اسناد با راهکاران." },
+            new() { Key = "Contracting.ManageAlerts", DisplayName = "مدیریت هشدارهای پیمان", Category = "پیمانکاری", Description = "مدیریت اشتراک‌ها و تنظیمات هشدارهای بیمه و ضمانت‌نامه." },
+            new() { Key = "Contracting.ApproveOverrun", DisplayName = "تایید مازاد سقف بیمه", Category = "پیمانکاری", Description = "تایید لیست بیمه دارای اضافه مصرف یا مازاد سقف اعتبار پیمان." },
         ];
 
         public static readonly IReadOnlyDictionary<string, string[]> ControllerFallbackPermissions =
@@ -90,6 +100,7 @@ namespace OfficeAutomation.Services.Security
                 ["OrganizationCalendar"] = ["Calendar.View"],
                 ["DocumentArchive"] = ["Archive.View"],
                 ["Contracts"] = ["Contract.View"],
+                ["Contracting"] = ["Contracting.View"],
                 ["Notifications"] = ["Contract.View"],
                 ["تحلیل‌فرآیند"] = ["تحلیل.مشاهده"]
             };

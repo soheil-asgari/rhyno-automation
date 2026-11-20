@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using OfficeAutomation.Models;
+using OfficeAutomation.Modules.Contracting.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Finance.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Inventory.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Office.Infrastructure.Persistence;
@@ -15,6 +16,9 @@ namespace OfficeAutomation.Services.Tenancy;
 public sealed class TenantMigrationOrchestrator
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> TenantLocks = new(StringComparer.OrdinalIgnoreCase);
+    private static int _hasMigrated;
+
+    public static bool HasMigrated => Volatile.Read(ref _hasMigrated) == 1;
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TenantOptions _tenantOptions;
@@ -83,6 +87,8 @@ public sealed class TenantMigrationOrchestrator
 
         await Task.WhenAll(migrationTasks);
 
+        Interlocked.Exchange(ref _hasMigrated, 1);
+
         _logger.LogInformation(
             "Tenant migration completed: {SuccessCount} succeeded, {FailureCount} failed out of {TotalCount} active tenants.",
             successCount, failureCount, tenants.Count);
@@ -133,6 +139,9 @@ public sealed class TenantMigrationOrchestrator
 
             await using var officeContext = CreateDbContext<OfficeDbContext>(tenant.ConnectionString);
             await officeContext.Database.MigrateAsync(cancellationToken);
+
+            await using var contractingContext = CreateDbContext<ContractingDbContext>(tenant.ConnectionString);
+            await contractingContext.Database.MigrateAsync(cancellationToken);
 
             await using var taxContext = CreateDbContext<TaxDbContext>(tenant.ConnectionString);
             await taxContext.Database.MigrateAsync(cancellationToken);
@@ -192,6 +201,12 @@ public sealed class TenantMigrationHostedService : IHostedService
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        if (TenantMigrationOrchestrator.HasMigrated)
+        {
+            _logger.LogInformation("Tenant migration hosted service skipped because active tenants were already migrated during application startup.");
+            return Task.CompletedTask;
+        }
+
         if (!_configuration.GetValue("Database:ApplyMigrationsOnStartup", _environment.IsDevelopment()))
         {
             _logger.LogInformation("Tenant migration hosted service skipped because Database:ApplyMigrationsOnStartup is disabled.");

@@ -43,9 +43,14 @@ public sealed class MockVoucherSeeder
             .ThenInclude(g => g.AccountGroup)
             .ToListAsync(ct);
 
-        // Build title->entity lookup
-        var byTitle = subsidiaries.ToDictionary(s => s.Name.Trim(), s => s);
-        var byCode = subsidiaries.ToDictionary(s => s.Code, s => s);
+        // Build title->entity lookup (handling any duplicate names/codes gracefully)
+        var byTitle = subsidiaries
+            .GroupBy(s => s.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var byCode = subsidiaries
+            .GroupBy(s => s.Code.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         // ── Helper: ensure we can find accounts by title substring ──
         SubsidiaryAccount Find(string keyword)
@@ -57,13 +62,27 @@ public sealed class MockVoucherSeeder
 
         var now = new DateTime(2025, 6, 21); // 1404/04/01
         var rng = new Random(42);
+
+        // Ensure at least one active fiscal year exists
         var fy = await _db.FiscalYears.FirstOrDefaultAsync(ct);
+        if (fy == null)
+        {
+            fy = new FiscalYear
+            {
+                YearName = "1404",
+                StartDate = new DateTime(2025, 3, 21),
+                EndDate = new DateTime(2026, 3, 20),
+                IsClosed = false
+            };
+            _db.FiscalYears.Add(fy);
+            await _db.SaveChangesAsync(ct);
+        }
 
         var voucherNumber = 100;
         var lines = new List<VoucherLine>();
 
         // ── 1. Payroll: حقوق پایه + بیمه پرداختنی + مالیات حقوق ──
-        var payrollVh = CreateVh(++voucherNumber, now, "پرداخت حقوق فروردین ۱۴۰۴", jtMap[Jt.Payroll], fy?.Id);
+        var payrollVh = CreateVh(++voucherNumber, now, "پرداخت حقوق فروردین ۱۴۰۴", jtMap[Jt.Payroll], fy.Id);
         var salaryCost = Find("هزینه حقوق پایه");
         var insurancePayable = Find("بیمه پرداختنی");
         var taxPayable = Find("مالیات حقوق");

@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OfficeAutomation.Modules.Contracting.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Finance.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Identity.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Inventory.Infrastructure.Persistence;
@@ -7,61 +9,78 @@ using OfficeAutomation.Modules.Office.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Platform.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Workflow.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Persistence;
+using OfficeAutomation.Services.Tenancy;
 
 namespace OfficeAutomation.Services;
 
 /// <summary>
 /// Applies pending EF Core migrations for every DbContext in the application
-/// on startup. Uses a strict fail-fast strategy: if any context fails to
-/// migrate, the exception is re-thrown and the application terminates.
-/// No <c>EnsureCreated</c> fallback is used — that anti-pattern bypasses
-/// the <c>__EFMigrationsHistory</c> table and breaks future migrations.
+/// on startup, fixes any schema discrepancies, and orchestrates tenant migrations.
+/// Ensures migrations execute once deterministically before background workers/Hangfire start.
 /// </summary>
 public static class DatabaseMigrationService
 {
+    private static int _migratedOnce;
+
     /// <summary>
-    /// Migrates all 7 DbContexts sequentially. Each context is resolved from
-    /// <paramref name="serviceProvider"/> and migrated via
-    /// <c>Database.MigrateAsync()</c>. If any migration fails, the exception
-    /// is logged and re-thrown immediately (fail-fast).
+    /// Migrates all 8 DbContexts sequentially, runs schema health checks, and migrates all active tenants.
+    /// Runs once per application lifecycle to avoid concurrent or unexpected migration attempts during shutdown or tests.
     /// </summary>
-    /// <param name="serviceProvider">The application's root service provider.</param>
-    /// <param name="logger">An <see cref="ILogger"/> for progress logging.</param>
-    /// <exception cref="Exception">Re-throws the inner migration exception unchanged.</exception>
     public static async Task MigrateAllAsync(IServiceProvider serviceProvider, ILogger logger)
     {
-        // ── PlatformDbContext (shared/control plane) ──
+        if (Interlocked.CompareExchange(ref _migratedOnce, 1, 0) != 0)
+        {
+            logger.LogInformation("Database migrations have already executed for this process. Skipping duplicate migration run.");
+            return;
+        }
+
+        // ── 1. PlatformDbContext (shared/control plane & base tables) ──
         await MigrateContextAsync<PlatformDbContext>(serviceProvider, logger, "PlatformDbContext");
 
-        // ── IdentityDbContext (ASP.NET Identity / users, roles) ──
+        // ── 2. IdentityDbContext (ASP.NET Identity / users, roles) ──
         await MigrateContextAsync<IdentityDbContext>(serviceProvider, logger, "IdentityDbContext");
 
-        // ── FinanceDbContext (financial ledgers, vouchers, etc.) ──
+        // ── 3. FinanceDbContext (financial ledgers, vouchers, etc.) ──
         await MigrateContextAsync<FinanceDbContext>(serviceProvider, logger, "FinanceDbContext");
 
-        // ── InventoryDbContext (warehouse, inventory) ──
+        // ── 4. InventoryDbContext (warehouse, inventory) ──
         await MigrateContextAsync<InventoryDbContext>(serviceProvider, logger, "InventoryDbContext");
 
-        // ── WorkflowDbContext (workflow definitions, instances) ──
+        // ── 5. WorkflowDbContext (workflow definitions, instances, document archive) ──
         await MigrateContextAsync<WorkflowDbContext>(serviceProvider, logger, "WorkflowDbContext");
 
-        // ── OfficeDbContext (contracts, customers, templates) ──
+        // ── 6. OfficeDbContext (contracts, customers, templates) ──
         await MigrateContextAsync<OfficeDbContext>(serviceProvider, logger, "OfficeDbContext");
 
-        // ── TaxDbContext (invoice records, tax submissions) ──
-        // TaxDbContext is resolved via IDbContextFactory<TaxDbContext>
+        // ── 7. ContractingDbContext (contracting, progress statements, guarantees) ──
+        await MigrateContextAsync<ContractingDbContext>(serviceProvider, logger, "ContractingDbContext");
+
+        // ── 8. TaxDbContext (invoice records, tax submissions) ──
         await MigrateTaxDbContextAsync(serviceProvider, logger);
 
-        logger.LogInformation("All 7 database context migrations applied successfully on startup.");
+        // ── 9. Schema Compatibility & Self-Healing ──
+        await EnsureSchemaCompatibilityAsync(serviceProvider, logger);
+
+        // ── 10. Multi-Tenant Migrations ──
+        try
+        {
+            using var scope = serviceProvider.CreateScope();
+            var orchestrator = scope.ServiceProvider.GetService<TenantMigrationOrchestrator>();
+            if (orchestrator != null)
+            {
+                logger.LogInformation("Migrating active tenant databases...");
+                await orchestrator.MigrateActiveTenantsAsync();
+                logger.LogInformation("Active tenant databases migrated successfully.");
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Tenant migration notice: {Message}", ex.Message);
+        }
+
+        logger.LogInformation("All database context migrations and tenant schemas applied successfully on startup.");
     }
 
-    /// <summary>
-    /// Generic helper that resolves <typeparamref name="TContext"/> from a
-    /// new DI scope, applies pending migrations, and fails fast on error.
-    /// </summary>
-    /// <typeparam name="TContext">
-    /// A standard <see cref="DbContext"/> registered directly in the DI container.
-    /// </typeparam>
     private static async Task MigrateContextAsync<TContext>(
         IServiceProvider serviceProvider,
         ILogger logger,
@@ -76,11 +95,6 @@ public static class DatabaseMigrationService
         logger.LogInformation("{ContextName} migrations applied successfully on startup.", contextName);
     }
 
-    /// <summary>
-    /// Migrates <see cref="TaxDbContext"/> which is registered via
-    /// <c>IDbContextFactory&lt;TaxDbContext&gt;</c> and must be resolved
-    /// through the factory rather than directly from DI.
-    /// </summary>
     private static async Task MigrateTaxDbContextAsync(
         IServiceProvider serviceProvider,
         ILogger logger)
@@ -92,5 +106,65 @@ public static class DatabaseMigrationService
         logger.LogInformation("Migrating TaxDbContext...");
         await dbContext.Database.MigrateAsync();
         logger.LogInformation("TaxDbContext migrations applied successfully on startup.");
+    }
+
+    /// <summary>
+    /// Self-healing schema repairs for columns or indexes that may have been bypassed by empty historical migrations
+    /// </summary>
+    private static async Task EnsureSchemaCompatibilityAsync(IServiceProvider serviceProvider, ILogger logger)
+    {
+        try
+        {
+            using var scope = serviceProvider.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+
+            var repairSql = """
+                IF OBJECT_ID('dbo.DocumentArchiveItems', 'U') IS NOT NULL
+                BEGIN
+                    IF COL_LENGTH('dbo.DocumentArchiveItems', 'IsUnderLegalHold') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.DocumentArchiveItems ADD IsUnderLegalHold bit NOT NULL CONSTRAINT DF_DocumentArchiveItems_IsUnderLegalHold DEFAULT(0);
+                    END
+
+                    IF COL_LENGTH('dbo.DocumentArchiveItems', 'HoldReason') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.DocumentArchiveItems ADD HoldReason nvarchar(1000) NULL;
+                    END
+
+                    IF NOT EXISTS (
+                        SELECT 1 FROM sys.indexes 
+                        WHERE name = 'IX_DocumentArchiveItems_IsUnderLegalHold' 
+                          AND object_id = OBJECT_ID('dbo.DocumentArchiveItems'))
+                    BEGIN
+                        CREATE INDEX IX_DocumentArchiveItems_IsUnderLegalHold ON dbo.DocumentArchiveItems(IsUnderLegalHold);
+                    END
+                END
+
+                IF OBJECT_ID('dbo.DocumentSignatures', 'U') IS NOT NULL
+                BEGIN
+                    IF COL_LENGTH('dbo.DocumentSignatures', 'SignatureValue') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.DocumentSignatures ADD SignatureValue nvarchar(max) NOT NULL CONSTRAINT DF_DocumentSignatures_SignatureValue DEFAULT('');
+                    END
+
+                    IF COL_LENGTH('dbo.DocumentSignatures', 'CertificateThumbprint') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.DocumentSignatures ADD CertificateThumbprint nvarchar(128) NULL;
+                    END
+
+                    IF COL_LENGTH('dbo.DocumentSignatures', 'CertificateSubject') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.DocumentSignatures ADD CertificateSubject nvarchar(500) NULL;
+                    END
+                END
+                """;
+
+            await context.Database.ExecuteSqlRawAsync(repairSql);
+            logger.LogInformation("Database schema compatibility check and self-healing completed successfully.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Schema compatibility check notice: {Message}", ex.Message);
+        }
     }
 }

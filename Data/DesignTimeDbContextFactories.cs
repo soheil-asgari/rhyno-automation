@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
+using OfficeAutomation.Modules.Contracting.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Finance.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Identity.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Inventory.Infrastructure.Persistence;
@@ -89,5 +90,13 @@ public sealed class DesignTimeIdentityDbContextFactory : DesignTimeDbContextFact
     protected override IdentityDbContext Create(DbContextOptions<IdentityDbContext> options)
     {
         return new IdentityDbContext(options);
+    }
+}
+
+public sealed class DesignTimeContractingDbContextFactory : DesignTimeDbContextFactoryBase<ContractingDbContext>
+{
+    protected override ContractingDbContext Create(DbContextOptions<ContractingDbContext> options)
+    {
+        return new ContractingDbContext(options);
     }
 }

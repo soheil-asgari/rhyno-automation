@@ -35,6 +35,7 @@
     var userCanAccessWorkflow = LicenseContext.IsModuleEnabled(LicensableModules.Workflow);
     var userCanAccessOfficeAutomation = LicenseContext.IsModuleEnabled(LicensableModules.OfficeAutomation);
     var userCanAccessAiAssistant = LicenseContext.IsModuleEnabled(LicensableModules.AiAssistant);
+    var userCanAccessContracting = User?.Identity?.IsAuthenticated == true && LicenseContext.IsModuleEnabled(LicensableModules.Contracts);
 
     var headerNotifications = userContext.Notifications;
     var headerNotificationCount = headerNotifications.Count;
@@ -376,6 +377,29 @@
                                                                                     </ul>
                                                                                 </div>
                                                                             }
+
+                                                        <!-- Contracting Module (پیمانکاری ساختمانی) -->
+                                                        @if (userCanAccessContracting)
+                                                        {
+                                                            <div class="menu-group sidebar-module" data-module="contracting">
+                                                                <button type="button" class="module-toggle" onclick="Rhyno.toggleModule(this)">
+                                                                    <span>پیمانکاری ساختمانی</span>
+                                                                    <i class="bi bi-chevron-down chevron"></i>
+                                                                </button>
+                                                                <ul class="menu-list module-children"
+                                                                    style="max-height:@(IsExpanded("Contracting") ? "400px" : "0");">
+                                                                    <li><a class='menu-item @(currentController == "Contracting" && currentAction == "Index" ? "active" : "")'
+                                                                           asp-controller="Contracting" asp-action="Index"><i
+                                                                        class="bi bi-building menu-icon"></i> داشبورد و لیست پروژه‌های پیمانکاری</a></li>
+                                                                    <li><a class='menu-item @(currentController == "Contracting" && currentAction == "Create" ? "active" : "")'
+                                                                           asp-controller="Contracting" asp-action="Create"><i
+                                                                        class="bi bi-file-earmark-plus menu-icon"></i> ثبت قرارداد پیمانکاری جدید</a></li>
+                                                                    <li><a class='menu-item @(currentController == "Contracting" && currentAction == "AlertSettings" ? "active" : "")'
+                                                                           asp-controller="Contracting" asp-action="AlertSettings"><i
+                                                                        class="bi bi-sliders menu-icon"></i> تنظیمات پیامک و هشدارهای بیمه</a></li>
+                                                                </ul>
+                            </div>
+                        }
 
                                                                             <!-- Finance Module -->
                                                                             <!-- Finance Module -->

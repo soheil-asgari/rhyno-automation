@@ -1,0 +1,277 @@
+@model OfficeAutomation.Modules.Contracting.Application.DTOs.ContractingAlertSettingsViewModel
+@{
+    ViewData["Title"] = "تنظیمات هشدارهای بیمه و نگاشت راهکاران";
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/contracting.css" asp-append-version="true" />
+}
+
+<div class="cnt-page max-w-5xl space-y-4" dir="rtl">
+    <!-- هدر صفحه -->
+    <div class="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+        <div>
+            <h1 class="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <i class="bi bi-sliders text-blue-600 dark:text-blue-400"></i>
+                <span>تنظیمات هشدارهای هوشمند، درگاه پیامک و نگاشت راهکاران</span>
+            </h1>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">پیکربندی درگاه‌های پیامکی ایرانی، آستانه‌های هشدار ۶.۶٪ بیمه و تنظیمات ارتباط با پایگاه داده راهکاران</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <a asp-action="Index" class="cnt-btn cnt-btn-secondary cnt-btn-sm">
+                <i class="bi bi-arrow-right"></i>
+                <span>بازگشت به فهرست</span>
+            </a>
+            <button type="submit" form="alertSettingsForm" class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                <i class="bi bi-save2"></i>
+                <span>ذخیره تمامی تنظیمات</span>
+            </button>
+        </div>
+    </div>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
+            <i class="bi bi-check-circle-fill text-emerald-600"></i>
+            <span>@TempData["SuccessMessage"]</span>
+        </div>
+    }
+
+    <form method="post" asp-action="AlertSettings" id="alertSettingsForm" class="space-y-4">
+        @Html.AntiForgeryToken()
+
+        <!-- بخش ۱: تنظیمات درگاه پیامک و هشدارهای هوشمند -->
+        <div class="cnt-card space-y-4">
+            <div class="cnt-card-header">
+                <div class="cnt-card-title">
+                    <span class="cnt-step-badge bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400">۱</span>
+                    <span>پیکربندی درگاه پیامک (SMS Providers) و زمان‌بندی هشدارها</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                    <label class="cnt-label">ارائه‌دهنده سرویس پیامک *</label>
+                    <select asp-for="Provider" class="cnt-select">
+                        <option value="Mock">Mock / لاگ در سرور (توسعه و تست)</option>
+                        <option value="Kavenegar">کاوه نگار (Kavenegar)</option>
+                        <option value="SmsIr">اس‌ام‌اس دات آی‌آر (Sms.ir - ایده پردازان)</option>
+                        <option value="FarazSms">فراز اس‌ام‌اس / آی‌پی پنل (FarazSMS / IPPanel)</option>
+                        <option value="CustomWebhook">وب‌هوک سفارشی (Custom Webhook)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="cnt-label">کلید دسترسی (API Key / Token)</label>
+                    <input type="password" asp-for="ApiKey" placeholder="کلید امنیتی درگاه پیامک" autocomplete="new-password" class="cnt-input cnt-input-code" dir="ltr" />
+                </div>
+                <div>
+                    <label class="cnt-label">شماره اختصاصی خط ارسال‌کننده</label>
+                    <input type="text" asp-for="SenderNumber" placeholder="مثال: 3000xxxx یا 5000xxxx" class="cnt-input cnt-input-code tabular-nums" dir="ltr" />
+                </div>
+                <div>
+                    <label class="cnt-label">آدرس وب‌سرویس سفارشی (در صورت انتخاب Webhook)</label>
+                    <input type="text" asp-for="EndpointUrl" placeholder="https://api.yourprovider.com/v1/send" class="cnt-input cnt-input-code" dir="ltr" />
+                </div>
+                <div>
+                    <label class="cnt-label">ساعت اجرای روزانه جاب ارزیابی (۰ تا ۲۳)</label>
+                    <select asp-for="DailyAlertRunHour" class="cnt-select font-mono">
+                        @for (int h = 0; h < 24; h++)
+                        {
+                            <option value="@h">ساعت @h:00 (@(h < 12 ? "صبح" : "عصر/شب"))</option>
+                        }
+                    </select>
+                </div>
+                <div class="flex items-center gap-2 pt-6">
+                    <input type="checkbox" asp-for="EnableDailyJob" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                    <label asp-for="EnableDailyJob" class="font-medium text-slate-700 dark:text-slate-300 text-xs cursor-pointer">فعال‌سازی جاب مانیتورینگ روزانه پیامک‌ها</label>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-700">
+                <div>
+                    <label class="cnt-label">آستانه‌های پیش‌فرض مصرف ریالی بیمه (درصد با ویرگول):</label>
+                    <input type="text" asp-for="DefaultRialThresholdsCsv" placeholder="75,85,90,95,100" class="cnt-input font-mono tabular-nums" />
+                    <span class="text-[10px] text-slate-400 mt-1 block">هشدارها هنگام رسیدن مصرف به این درصدها ارسال خواهند شد.</span>
+                </div>
+                <div>
+                    <label class="cnt-label">آستانه‌های پیش‌فرض مهلت زمانی پیمان (روز مانده با ویرگول):</label>
+                    <input type="text" asp-for="DefaultDaysThresholdsCsv" placeholder="30,15,10,5,1,0" class="cnt-input font-mono tabular-nums" />
+                    <span class="text-[10px] text-slate-400 mt-1 block">هشدارها با رسیدن مهلت باقیمانده به این روزها صادر خواهند شد.</span>
+                </div>
+            </div>
+
+            <!-- تست پیامک -->
+            <div class="p-3.5 rounded-lg bg-blue-50/50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/50 space-y-2">
+                <span class="font-bold text-blue-900 dark:text-blue-300 text-xs block">تست ارسال زنده پیامک</span>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <div>
+                        <label class="cnt-label">شماره موبایل گیرنده تست:</label>
+                        <input type="text" id="testMobileInput" placeholder="09123456789" class="cnt-input font-mono text-xs" />
+                    </div>
+                    <div class="sm:col-span-2 flex items-center gap-2">
+                        <button type="button" id="sendTestSmsBtn" onclick="sendTestSms()" class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                            <i class="bi bi-send"></i>
+                            <span>ارسال پیامک آزمایشی</span>
+                        </button>
+                        <span id="testSmsStatus" class="text-xs"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- بخش ۲: تنظیمات پایگاه داده و نگاشت SQL راهکاران -->
+        <div class="cnt-card space-y-4">
+            <div class="cnt-card-header">
+                <div class="cnt-card-title">
+                    <span class="cnt-step-badge bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">۲</span>
+                    <span>تنظیمات اتصال و نگاشت SQL صورت‌وضعیت‌های راهکاران (Rahkaran Integration)</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                    <label class="cnt-label">رشته اتصال مستقیم به پایگاه داده راهکاران (SQL Server Connection String)</label>
+                    <input type="password" asp-for="RahkaranConnectionString" id="rahkaranConnStringInput" placeholder="Server=sql-srv;Database=RahkaranDb;User Id=...;Password=...;" class="cnt-input cnt-input-code" dir="ltr" />
+                    <span class="text-[10px] text-slate-400 mt-1 block">در صورت خالی بودن، اتصال از طریق دیتابیس‌های ذخیره‌شده سامانه برقرار می‌شود.</span>
+                </div>
+                <div>
+                    <label class="cnt-label">آستانه تلرانس مغایرت ریالی</label>
+                    <div class="cnt-input-group">
+                        <input type="number" step="100" asp-for="RahkaranRoundingTolerance" class="cnt-input cnt-input-grouped font-mono tabular-nums" />
+                        <span class="cnt-input-addon">ریال</span>
+                    </div>
+                    <span class="text-[10px] text-slate-400 mt-1 block">اختلاف کمتر از این مبلغ مغایرت تلقی نمی‌شود (پیش‌فرض: ۱,۰۰۰ ریال).</span>
+                </div>
+            </div>
+
+            <div>
+                <label class="cnt-label">قالب دستور پرس‌وجوی T-SQL جهت واکشی صورت‌وضعیت‌ها (Query Template)</label>
+                <textarea asp-for="RahkaranQueryTemplate" id="rahkaranQueryTemplateInput" rows="6" class="cnt-textarea-code w-full p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-950 text-emerald-400 focus:ring-2 focus:ring-emerald-500 outline-none transition" dir="ltr"></textarea>
+                <span class="text-xs text-slate-400 mt-1.5 block">
+                    پارامترهای معتبر کوئری:
+                    <code dir="ltr" class="cnt-code-pill font-mono">@@DLCode</code> (کد تفصیلی راهکاران) و
+                    <code dir="ltr" class="cnt-code-pill font-mono">@@ContractCode</code> (کد قرارداد راهکاران).
+                </span>
+            </div>
+
+            <!-- تست اتصال و اجرای کوئری راهکاران -->
+            <div class="p-3.5 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <span class="font-bold text-emerald-900 dark:text-emerald-300 text-xs block">ارزیابی صحت ارتباط با راهکاران</span>
+                    <span class="text-[11px] text-slate-500">بررسی باز شدن اتصال و اجرای ۵ سطر نمونه بر روی جدول/ویوی راهکاران</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="testRahkaranBtn" onclick="testRahkaranConnection()" class="cnt-btn cnt-btn-success cnt-btn-sm">
+                        <i class="bi bi-database-check"></i>
+                        <span>تست اتصال به راهکاران</span>
+                    </button>
+                    <span id="testRahkaranStatus" class="text-xs"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- دکمه‌های ثبت پایین صفحه -->
+        <div class="flex items-center justify-end gap-3 pt-2">
+            <a asp-action="Index" class="cnt-btn cnt-btn-secondary">
+                انصراف
+            </a>
+            <button type="submit" class="cnt-btn cnt-btn-primary">
+                <i class="bi bi-check2-circle"></i>
+                <span>ذخیره تمامی تنظیمات</span>
+            </button>
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+    <script>
+        function sendTestSms() {
+            var mobileInput = document.getElementById('testMobileInput');
+            var statusSpan = document.getElementById('testSmsStatus');
+            var btn = document.getElementById('sendTestSmsBtn');
+            var mobile = mobileInput ? mobileInput.value.trim() : '';
+
+            if (!mobile) {
+                alert('لطفاً شماره موبایل را وارد فرمایید.');
+                return;
+            }
+
+            var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+            var token = tokenInput ? tokenInput.value : '';
+
+            btn.disabled = true;
+            statusSpan.className = 'text-xs text-blue-600 font-medium';
+            statusSpan.innerHTML = '<i class="bi bi-hourglass-split"></i> در حال ارسال...';
+
+            fetch('/Contracting/Alerts/SendTestSms', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': token
+                },
+                body: JSON.stringify({
+                    mobileNumber: mobile,
+                    message: 'تست ارسال پیامک از سامانه پیمانکاری راینو اتوماسیون.'
+                })
+            })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                btn.disabled = false;
+                if (data.success) {
+                    statusSpan.className = 'text-xs text-emerald-600 font-bold';
+                    statusSpan.innerHTML = '<i class="bi bi-check-circle-fill"></i> ارسال موفق (' + (data.provider || '') + ')';
+                } else {
+                    statusSpan.className = 'text-xs text-rose-600 font-bold';
+                    statusSpan.innerHTML = '<i class="bi bi-x-circle-fill"></i> خطا: ' + (data.message || 'عدم ارسال');
+                }
+            })
+            .catch(function () {
+                btn.disabled = false;
+                statusSpan.className = 'text-xs text-rose-600 font-bold';
+                statusSpan.innerHTML = '<i class="bi bi-x-circle-fill"></i> خطای شبکه در ارسال پیامک.';
+            });
+        }
+
+        function testRahkaranConnection() {
+            var connInput = document.getElementById('rahkaranConnStringInput');
+            var queryInput = document.getElementById('rahkaranQueryTemplateInput');
+            var statusSpan = document.getElementById('testRahkaranStatus');
+            var btn = document.getElementById('testRahkaranBtn');
+
+            var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+            var token = tokenInput ? tokenInput.value : '';
+
+            btn.disabled = true;
+            statusSpan.className = 'text-xs text-emerald-600 font-medium';
+            statusSpan.innerHTML = '<i class="bi bi-hourglass-split"></i> در حال تست اتصال...';
+
+            fetch('/Contracting/Rahkaran/TestConnection', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': token
+                },
+                body: JSON.stringify({
+                    connectionString: connInput ? connInput.value : '',
+                    queryTemplate: queryInput ? queryInput.value : ''
+                })
+            })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                btn.disabled = false;
+                if (data.success) {
+                    statusSpan.className = 'text-xs text-emerald-600 font-bold';
+                    statusSpan.innerHTML = '<i class="bi bi-check-circle-fill"></i> ' + (data.message || 'اتصال برقرار شد.');
+                } else {
+                    statusSpan.className = 'text-xs text-rose-600 font-bold';
+                    statusSpan.innerHTML = '<i class="bi bi-x-circle-fill"></i> ' + (data.message || 'خطا در اتصال');
+                }
+            })
+            .catch(function () {
+                btn.disabled = false;
+                statusSpan.className = 'text-xs text-rose-600 font-bold';
+                statusSpan.innerHTML = '<i class="bi bi-x-circle-fill"></i> خطای ارتباط با سرور در تست اتصال.';
+            });
+        }
+    </script>
+}

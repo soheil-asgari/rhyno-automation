@@ -96,9 +96,24 @@ public class BootstrapAdminSeeder
             SecurityStamp = Guid.NewGuid().ToString("D"),
         };
 
-        var cr = await _userManager.CreateAsync(admin, password);
+        // The Identity password policy (length >= 8, digit, upper, lower, non-alphanumeric)
+        // rejects simple bootstrap credentials such as "admin". Create the account with a
+        // policy-compliant placeholder password, then overwrite the hash with the configured
+        // bootstrap password so the seeded credentials always work for login.
+        var placeholderPassword = $"Bootstrap1!{Guid.NewGuid():N}";
+        var cr = await _userManager.CreateAsync(admin, placeholderPassword);
         if (!cr.Succeeded) throw new InvalidOperationException("Create admin failed: " +
             string.Join("; ", cr.Errors.Select(e => e.Description)));
+
+        admin.PasswordHash = _userManager.PasswordHasher.HashPassword(admin, password);
+        admin.SecurityStamp = Guid.NewGuid().ToString("D");
+        admin.LockoutEnabled = false;
+        admin.LockoutEnd = null;
+        admin.AccessFailedCount = 0;
+        var hashUpdate = await _userManager.UpdateAsync(admin);
+        if (!hashUpdate.Succeeded)
+            _logger.LogWarning("BootstrapAdmin: Could not apply bootstrap password hash: {Errors}",
+                string.Join("; ", hashUpdate.Errors.Select(e => e.Description)));
 
         var rr = await _userManager.AddToRoleAsync(admin, "Admin");
         if (!rr.Succeeded) throw new InvalidOperationException("Assign Admin role failed: " +

@@ -1,0 +1,355 @@
+@model OfficeAutomation.Modules.Contracting.Application.DTOs.ContractingIndexViewModel
+@using OfficeAutomation.Modules.Contracting.Application.DTOs
+@using OfficeAutomation.Modules.Contracting.Application.Services
+@using OfficeAutomation.Modules.Contracting.Domain.Enums
+@{
+    ViewData["Title"] = "مدیریت پیمانکاری ساختمانی";
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/contracting.css" asp-append-version="true" />
+    <style>
+        .credit-progress-bar {
+            transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .contract-row:hover .row-actions {
+            opacity: 1;
+        }
+    </style>
+}
+
+<div class="cnt-page space-y-4" dir="rtl">
+    <!-- Breadcrumb -->
+    <div class="flex items-center justify-between">
+        <partial name="_Breadcrumb" model='new[] {
+            new RhynoBreadcrumbItem("خانه", "/"),
+            new RhynoBreadcrumbItem("پیمانکاری ساختمانی", null)
+        }' />
+    </div>
+
+    <!-- هدر صفحه و دکمه‌های ناوبری -->
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+            <h1 class="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <span class="w-8 h-8 rounded-lg bg-blue-600/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center text-sm border border-blue-200/60 dark:border-blue-500/30">
+                    <i class="bi bi-building"></i>
+                </span>
+                <span>داشبورد پیمانکاری و پایش اعتبار بیمه ماده ۳۸</span>
+            </h1>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                نظارت هوشمند بر سقف ۶.۶٪ بیمه، ردیف‌پیمان‌ها، پیشرفت صورت‌وضعیت‌های راهکاران و مهلت‌های زمانی
+            </p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+            <a asp-action="Create" data-open-create class="cnt-btn cnt-btn-primary cnt-btn-sm">
+                <i class="bi bi-plus-lg"></i>
+                <span>ثبت قرارداد جدید</span>
+            </a>
+            <a asp-action="AlertSettings" class="cnt-btn cnt-btn-secondary cnt-btn-sm">
+                <i class="bi bi-sliders text-amber-500"></i>
+                <span>تنظیمات هشدار و پیامک</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- ۴ کارت شاخص کلیدی عملکرد (Top 4 KPI Summary Cards) -->
+    <div class="cnt-kpi-grid">
+        <!-- ۱. تعداد پیمان‌های فعال -->
+        <div class="cnt-kpi-card group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">تعداد پیمان‌های فعال</span>
+                <span class="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center text-sm">
+                    <i class="bi bi-check2-circle"></i>
+                </span>
+            </div>
+            <div class="text-2xl font-black text-slate-900 dark:text-white mt-2 tabular-nums">
+                @Model.DashboardSummary.TotalActiveContracts
+            </div>
+            <div class="text-xs text-slate-400 dark:text-slate-500 mt-1.5 flex items-center gap-1">
+                <span>از مجموع</span>
+                <span class="font-bold text-slate-700 dark:text-slate-300">@(Model.DashboardSummary.TotalContractsCount > 0 ? Model.DashboardSummary.TotalContractsCount : Model.Contracts.Count)</span>
+                <span>پروژه ثبت‌شده</span>
+            </div>
+            <div class="cnt-kpi-bar bg-blue-500"></div>
+        </div>
+
+        <!-- ۲. جمع مبلغ مؤثر پیمان‌ها -->
+        <div class="cnt-kpi-card group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">جمع مبلغ مؤثر پیمان‌ها</span>
+                <span class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-sm">
+                    <i class="bi bi-cash-stack"></i>
+                </span>
+            </div>
+            <div class="text-lg font-black text-slate-900 dark:text-white mt-2 tabular-nums truncate" title="@ContractingDateHelper.FormatRial(Model.DashboardSummary.TotalEffectiveContractValue)">
+                @ContractingDateHelper.FormatRial(Model.DashboardSummary.TotalEffectiveContractValue)
+            </div>
+            <div class="text-xs text-slate-400 dark:text-slate-500 mt-1.5 flex items-center gap-1">
+                <span>سقف کل بیمه:</span>
+                <span class="font-bold text-blue-600 dark:text-blue-400 tabular-nums">@ContractingDateHelper.FormatRial(Model.DashboardSummary.TotalInsuranceCeilingAmount)</span>
+            </div>
+            <div class="cnt-kpi-bar bg-emerald-500"></div>
+        </div>
+
+        <!-- ۳. پروژه‌های در آستانه اتمام اعتبار بیمه (>=90% یا مازاد) -->
+        <div class="cnt-kpi-card group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">اتمام اعتبار بیمه (بحرانی/مازاد)</span>
+                <span class="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center text-sm">
+                    <i class="bi bi-shield-slash"></i>
+                </span>
+            </div>
+            <div class="text-2xl font-black text-rose-600 dark:text-rose-400 mt-2 tabular-nums">
+                @Model.DashboardSummary.CriticalRialCreditContractsCount
+            </div>
+            <div class="text-xs text-slate-400 dark:text-slate-500 mt-1.5 flex items-center gap-1">
+                <span>مصرف &ge; ۹۰٪ یا عبور از سقف ۶.۶٪</span>
+            </div>
+            <div class="cnt-kpi-bar bg-rose-500"></div>
+        </div>
+
+        <!-- ۴. ردیف‌پیمان‌های نزدیک انقضای زمانی (<=30 روز) -->
+        <div class="cnt-kpi-card group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">نزدیک انقضای زمانی (&le; ۳۰ روز)</span>
+                <span class="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center text-sm">
+                    <i class="bi bi-clock-history"></i>
+                </span>
+            </div>
+            <div class="text-2xl font-black text-amber-600 dark:text-amber-400 mt-2 tabular-nums">
+                @Model.DashboardSummary.ExpiringSoonContractsCount
+            </div>
+            <div class="text-xs text-slate-400 dark:text-slate-500 mt-1.5 flex items-center gap-1">
+                <span>نیازمند الحاقیه تمدید زمانی</span>
+            </div>
+            <div class="cnt-kpi-bar bg-amber-500"></div>
+        </div>
+    </div>
+
+    <!-- فیلتربار و جستجوی چندبعدی -->
+    <div class="cnt-card p-3.5">
+        <form method="get" asp-action="Index" class="cnt-filter-grid">
+            <!-- جستجو -->
+            <div>
+                <label class="cnt-label">جستجوی پیشرفته</label>
+                <div class="cnt-search-wrapper">
+                    <input type="text" id="contractSearchInput" name="SearchTerm" value="@Model.Filter.SearchTerm"
+                           placeholder="عنوان پیمان، شماره قرارداد، کارفرما، کد کارگاه یا ردیف..."
+                           class="cnt-input text-xs" />
+                    <i class="bi bi-search cnt-search-icon"></i>
+                </div>
+            </div>
+
+            <!-- وضعیت قرارداد -->
+            <div>
+                <label class="cnt-label">وضعیت پروژه</label>
+                <select id="statusFilterSelect" name="Status" class="cnt-select text-xs">
+                    <option value="">همه وضعیت‌ها</option>
+                    @foreach (var val in Enum.GetValues<ContractingProjectStatus>())
+                    {
+                        <option value="@val" selected="@(Model.Filter.Status == val ? "selected" : null)">@val</option>
+                    }
+                </select>
+            </div>
+
+            <!-- سلامت اعتبار بیمه -->
+            <div>
+                <label class="cnt-label">سلامت اعتبار بیمه</label>
+                <select id="healthFilterSelect" name="InsuranceHealth" class="cnt-select text-xs">
+                    <option value="">همه آستانه‌ها</option>
+                    <option value="@ContractCreditHealthStatus.Healthy" selected="@(Model.Filter.InsuranceHealth == ContractCreditHealthStatus.Healthy ? "selected" : null)">عادی (&lt; ۷۵٪)</option>
+                    <option value="@ContractCreditHealthStatus.Warning" selected="@(Model.Filter.InsuranceHealth == ContractCreditHealthStatus.Warning ? "selected" : null)">هشدار (۷۵٪ الی ۹۰٪)</option>
+                    <option value="@ContractCreditHealthStatus.Critical" selected="@(Model.Filter.InsuranceHealth == ContractCreditHealthStatus.Critical ? "selected" : null)">بحرانی (۹۰٪ الی ۱۰۰٪)</option>
+                    <option value="@ContractCreditHealthStatus.Overrun" selected="@(Model.Filter.InsuranceHealth == ContractCreditHealthStatus.Overrun ? "selected" : null)">مازاد سقف (&gt; ۱۰۰٪)</option>
+                </select>
+            </div>
+
+            <!-- دکمه‌ها -->
+            <div class="flex items-center gap-1.5">
+                <button type="submit" class="cnt-btn cnt-btn-slate cnt-btn-sm flex-1">
+                    <i class="bi bi-filter"></i>
+                    <span>اعمال فیلتر</span>
+                </button>
+                <a asp-action="Index" class="cnt-btn cnt-btn-secondary cnt-btn-icon cnt-btn-sm" title="پاکسازی فیلترها">
+                    <i class="bi bi-arrow-counterclockwise"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- جدول پروژه‌های پیمانکاری -->
+    <div class="cnt-table-container">
+        <table class="cnt-table">
+            <thead>
+                <tr>
+                    <th>عنوان پیمان / شماره</th>
+                    <th>کارفرما</th>
+                    <th>کد کارگاه / ردیف پیمان</th>
+                    <th class="text-left">مبلغ مؤثر (ریال)</th>
+                    <th>مصرف اعتبار بیمه (۶.۶٪)</th>
+                    <th class="text-center">مهلت زمانی</th>
+                    <th class="text-center">وضعیت</th>
+                    <th class="text-center w-28">عملیات</th>
+                </tr>
+            </thead>
+            <tbody id="contractsTableBody">
+                @if (!Model.Contracts.Any())
+                {
+                    <tr id="noContractsInitialRow">
+                        <td colspan="8" class="p-8 text-center text-slate-400 dark:text-slate-500">
+                            <div class="flex flex-col items-center justify-center gap-2">
+                                <i class="bi bi-inbox text-3xl text-slate-300 dark:text-slate-600"></i>
+                                <span>هیچ قرارداد پیمانکاری یافت نشد.</span>
+                                <a asp-action="Create" data-open-create class="text-xs text-blue-600 dark:text-blue-400 hover:underline">
+                                    ایجاد اولین قرارداد پیمانکاری
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                }
+                @foreach (var c in Model.Contracts)
+                {
+                    var healthBadge = c.HealthStatus switch
+                    {
+                        ContractCreditHealthStatus.Overrun => "cnt-badge-critical",
+                        ContractCreditHealthStatus.Critical => "cnt-badge-warning",
+                        ContractCreditHealthStatus.Warning => "cnt-badge-warning",
+                        _ => "cnt-badge-healthy"
+                    };
+
+                    var progressBarColor = c.HealthStatus switch
+                    {
+                        ContractCreditHealthStatus.Overrun => "bg-rose-600",
+                        ContractCreditHealthStatus.Critical => "bg-amber-500",
+                        ContractCreditHealthStatus.Warning => "bg-amber-400",
+                        _ => "bg-emerald-500"
+                    };
+
+                    var timeBadge = c.RemainingDays switch
+                    {
+                        <= 0 => "cnt-badge-critical",
+                        <= 10 => "cnt-badge-warning",
+                        <= 30 => "cnt-badge-warning",
+                        _ => "cnt-badge-neutral"
+                    };
+
+                    var searchData = $"{c.Title} {c.ContractNumber} {c.EmployerName} {c.WorkshopCode} {c.ContractRowCode}".ToLowerInvariant();
+
+                    <tr class="contract-row"
+                        data-contract-row
+                        data-contract-id="@c.Id"
+                        data-search="@searchData"
+                        data-health="@c.HealthStatus"
+                        data-status="@c.Status">
+                        <!-- عنوان و شماره قرارداد -->
+                        <td>
+                            <a asp-action="Details" asp-route-id="@c.Id"
+                               data-open-cockpit
+                               data-title="@c.Title"
+                               class="font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition block truncate max-w-xs"
+                               title="@c.Title">
+                                @c.Title
+                            </a>
+                            <div class="flex items-center gap-1.5 mt-0.5">
+                                <span class="font-mono text-[10px] text-slate-500 dark:text-slate-400">@c.ContractNumber</span>
+                                @if (c.HasArticle38Clearance)
+                                {
+                                    <span class="cnt-badge cnt-badge-healthy text-[9px] py-0.5">مفاصا اخذ شد</span>
+                                }
+                            </div>
+                        </td>
+
+                        <!-- کارفرما -->
+                        <td class="text-slate-700 dark:text-slate-300 font-medium truncate max-w-[140px]" title="@c.EmployerName">
+                            @c.EmployerName
+                        </td>
+
+                        <!-- کد کارگاه و ردیف پیمان -->
+                        <td>
+                            <div class="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">ردیف: @c.ContractRowCode</div>
+                            <div class="font-mono text-[11px] text-slate-400">کارگاه: @c.WorkshopCode</div>
+                        </td>
+
+                        <!-- مبلغ مؤثر -->
+                        <td class="text-left font-bold text-slate-900 dark:text-white tabular-nums">
+                            @ContractingDateHelper.FormatRial(c.EffectiveContractAmount, withUnit: false)
+                            <span class="text-[10px] font-normal text-slate-400 mr-0.5">ریال</span>
+                        </td>
+
+                        <!-- مصرف اعتبار بیمه با پروگرس‌بار دقیق و تولتیپ -->
+                        <td class="min-w-[180px]">
+                            <div class="flex items-center justify-between text-xs mb-1">
+                                <span class="cnt-badge @healthBadge text-[10px]">
+                                    @c.InsuranceUsagePercent%
+                                </span>
+                                <span class="text-slate-500 dark:text-slate-400 tabular-nums text-[10px]">
+                                    مانده: @ContractingDateHelper.FormatRial(c.RemainingInsuranceCredit, false)
+                                </span>
+                            </div>
+                            <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden" title="سقف کل: @ContractingDateHelper.FormatRial(c.TotalInsuranceCeilingAmount) | مصرف‌شده: @ContractingDateHelper.FormatRial(c.TotalUsedInsurance)">
+                                <div class="h-full credit-progress-bar @progressBarColor" style="width: @Math.Min(c.InsuranceUsagePercent, 100)%"></div>
+                            </div>
+                        </td>
+
+                        <!-- مهلت زمانی -->
+                        <td class="text-center">
+                            <span class="cnt-badge @timeBadge">
+                                @c.RemainingDays روز
+                            </span>
+                            <div class="text-[10px] text-slate-400 mt-0.5">
+                                تا @ContractingDateHelper.ToJalaliString(c.EffectiveEndDate)
+                            </div>
+                        </td>
+
+                        <!-- وضعیت -->
+                        <td class="text-center">
+                            <span class="cnt-badge cnt-badge-neutral">
+                                @c.Status
+                            </span>
+                        </td>
+
+                        <!-- عملیات سریع -->
+                        <td class="text-center">
+                            <div class="flex items-center justify-center gap-1">
+                                <a asp-action="Details" asp-route-id="@c.Id"
+                                   data-open-cockpit
+                                   data-title="@c.Title"
+                                   class="p-1.5 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition" title="مشاهده کاک‌پیت پیمان">
+                                    <i class="bi bi-speedometer2"></i>
+                                </a>
+                                <button type="button"
+                                        data-quick-insurance
+                                        data-contract-id="@c.Id"
+                                        data-contract-title="@c.Title"
+                                        class="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition" title="ثبت لیست بیمه ماهانه">
+                                    <i class="bi bi-shield-plus"></i>
+                                </button>
+                                <a asp-action="Edit" asp-route-id="@c.Id"
+                                   data-open-edit
+                                   data-title="ویرایش - @c.Title"
+                                   class="p-1.5 rounded-lg text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition" title="ویرایش پیمان">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+                                <button type="button"
+                                        data-delete-contract="@c.Id"
+                                        data-contract-number="@c.ContractNumber"
+                                        class="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition" title="حذف قرارداد">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                }
+                <tr id="noResultsRow" style="display:none;">
+                    <td colspan="8" class="p-6 text-center text-slate-400 dark:text-slate-500">
+                        هیچ قراردادی مطابق با فیلتر جستجو یافت نشد.
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/contracting-index.js" asp-append-version="true"></script>
+}

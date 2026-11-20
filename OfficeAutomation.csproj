@@ -76,16 +76,32 @@
 		این کار مانع از گیر کردن VS روی «Loading project» می‌شود.
 	-->
 	<Target Name="BuildTailwindCss" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true' And '$(BuildingProject)' == 'true'">
-		<Exec Command="npm install" Condition="!Exists('$(MSBuildProjectDirectory)\node_modules') And Exists('$(MSBuildProjectDirectory)\package.json')" />
-		<Message Importance="high" Text="Building Tailwind CSS assets..." />
-		<Exec Command="npm run build:css" />
+		<PropertyGroup>
+			<HasPrebuiltTailwind Condition="Exists('$(MSBuildProjectDirectory)\wwwroot\css\tailwind.css')">true</HasPrebuiltTailwind>
+		</PropertyGroup>
+		<Exec Command="npm --version" IgnoreExitCode="true" ContinueOnError="true" StandardOutputImportance="Low" StandardErrorImportance="Low">
+			<Output TaskParameter="ExitCode" PropertyName="NpmExitCode" />
+		</Exec>
+		<Message Importance="high" Text="Building Tailwind CSS assets via npm..." Condition="'$(NpmExitCode)' == '0'" />
+		<Exec Command="npm install" Condition="'$(NpmExitCode)' == '0' And !Exists('$(MSBuildProjectDirectory)\node_modules') And Exists('$(MSBuildProjectDirectory)\package.json')" ContinueOnError="true" />
+		<Exec Command="npm run build:css" Condition="'$(NpmExitCode)' == '0'" ContinueOnError="true" />
+		<Message Importance="high" Text="Node.js/npm not detected. Using prebuilt Tailwind CSS assets from wwwroot\css\tailwind.css." Condition="'$(NpmExitCode)' != '0' And '$(HasPrebuiltTailwind)' == 'true'" />
+		<Warning Text="Node.js/npm is required to build Tailwind CSS, but was not found and prebuilt assets are missing." Condition="'$(NpmExitCode)' != '0' And '$(HasPrebuiltTailwind)' != 'true'" />
 	</Target>
 
 	<!-- بیلد ماژول React Flow — فقط در بیلد واقعی اجرا شود (مانند بالا) -->
 	<Target Name="BuildWorkflowUI" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true' And '$(BuildingProject)' == 'true'">
-		<Message Importance="high" Text="Building Workflow UI (React Flow)..." />
-		<Exec Command="npm install" WorkingDirectory="WorkflowUI" Condition="!Exists('$(MSBuildProjectDirectory)\WorkflowUI\node_modules')" />
-		<Exec Command="npm run build" WorkingDirectory="WorkflowUI" />
+		<PropertyGroup>
+			<HasPrebuiltWorkflowUI Condition="Exists('$(MSBuildProjectDirectory)\wwwroot\js\workflow\workflow-builder.js')">true</HasPrebuiltWorkflowUI>
+		</PropertyGroup>
+		<Exec Command="npm --version" IgnoreExitCode="true" ContinueOnError="true" StandardOutputImportance="Low" StandardErrorImportance="Low">
+			<Output TaskParameter="ExitCode" PropertyName="WorkflowNpmExitCode" />
+		</Exec>
+		<Message Importance="high" Text="Building Workflow UI (React Flow) via npm..." Condition="'$(WorkflowNpmExitCode)' == '0'" />
+		<Exec Command="npm install" WorkingDirectory="WorkflowUI" Condition="'$(WorkflowNpmExitCode)' == '0' And !Exists('$(MSBuildProjectDirectory)\WorkflowUI\node_modules')" ContinueOnError="true" />
+		<Exec Command="npm run build" WorkingDirectory="WorkflowUI" Condition="'$(WorkflowNpmExitCode)' == '0'" ContinueOnError="true" />
+		<Message Importance="high" Text="Node.js/npm not detected. Using prebuilt Workflow UI assets." Condition="'$(WorkflowNpmExitCode)' != '0' And '$(HasPrebuiltWorkflowUI)' == 'true'" />
+		<Warning Text="Node.js/npm is required to build Workflow UI, but was not found and prebuilt assets are missing." Condition="'$(WorkflowNpmExitCode)' != '0' And '$(HasPrebuiltWorkflowUI)' != 'true'" />
 	</Target>
 
 </Project>

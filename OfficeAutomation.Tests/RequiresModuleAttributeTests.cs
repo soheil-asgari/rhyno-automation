@@ -232,6 +232,7 @@ public class RequiresModuleAttributeTests
     [InlineData(typeof(ContractGuaranteesController), LicensableModules.Contracts)]
     [InlineData(typeof(PaymentPenaltiesController), LicensableModules.Contracts)]
     [InlineData(typeof(DocumentRequirementsController), LicensableModules.Contracts)]
+    [InlineData(typeof(ContractingController), LicensableModules.Contracts)]
     // Financial
     [InlineData(typeof(FinancialController), LicensableModules.Financial)]
     [InlineData(typeof(AccountReviewController), LicensableModules.Financial)]
@@ -287,6 +288,14 @@ public class RequiresModuleAttributeTests
 
         // Assert: zero unannotated controllers allowed
         Assert.Empty(uncovered);
+    }
+
+    [Fact]
+    public void StartupLicensingSafetyGuard_EnsureAllControllersAnnotated_DoesNotThrow()
+    {
+        // Verify that the exact method called in Program.cs at startup completes without exception
+        var exception = Record.Exception(() => LicensableModules.EnsureAllControllersAnnotated(typeof(HomeController).Assembly));
+        Assert.Null(exception);
     }
 
     [Theory]

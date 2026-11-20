@@ -26,6 +26,7 @@ using OfficeAutomation.Services.HealthChecks;
 using OfficeAutomation.Services.Contracts;
 using Hangfire;
 using Hangfire.SqlServer;
+using OfficeAutomation.Modules.Contracting.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Finance.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Identity.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Inventory.Infrastructure.Persistence;
@@ -34,6 +35,10 @@ using OfficeAutomation.Modules.Platform.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Workflow.Infrastructure.Persistence;
 using OfficeAutomation.Modules.Finance.Application;
 using OfficeAutomation.Modules.Commercial.Application;
+using OfficeAutomation.Modules.Contracting.Application.Services;
+using OfficeAutomation.Modules.Contracting.Infrastructure.Rahkaran;
+using OfficeAutomation.Modules.Contracting.Infrastructure.Sms;
+using OfficeAutomation.Modules.Contracting.Infrastructure.BackgroundWorkers;
 using OfficeAutomation.Modules.Platform.Application.SavedViews;
 using OfficeAutomation.Modules.Ocr;
 using OfficeAutomation.Modules.InvoiceIntake;
@@ -127,6 +132,16 @@ if (!string.IsNullOrWhiteSpace(redisConnectionString))
         options.Configuration = redisConnectionString;
         options.InstanceName = "rhyno:";
     });
+}
+
+// ── Auto-Detect / Ensure SQL Server Availability Across Different Machines ──
+var workingConnStr = DatabaseConnectionHelper.EnsureSqlServerConnection(builder.Configuration, builder.Environment);
+builder.Configuration["ConnectionStrings:PlatformConnection"] = workingConnStr;
+builder.Configuration["ConnectionStrings:DefaultConnection"] = workingConnStr;
+var defaultTenantConn = builder.Configuration["Tenancy:Tenants:0:ConnectionString"];
+if (string.IsNullOrWhiteSpace(defaultTenantConn) || defaultTenantConn.Contains("localdb", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Configuration["Tenancy:Tenants:0:ConnectionString"] = workingConnStr;
 }
 
 // ── Hangfire Background Job Scheduler ──────────────────────────────────
@@ -236,6 +251,7 @@ builder.Services.AddScoped<IWorkflowDbContext>(sp => sp.GetRequiredService<Workf
 builder.Services.AddDbContext<FinanceDbContext>(ConfigureTenantDbContext);
 builder.Services.AddDbContext<InventoryDbContext>(ConfigureTenantDbContext);
 builder.Services.AddDbContext<OfficeDbContext>(ConfigureTenantDbContext);
+builder.Services.AddDbContext<ContractingDbContext>(ConfigureTenantDbContext);
 // TaxDbContext is resolved through a SCOPED factory (see Modules/Persistence/TaxDbContextFactory.cs).
 // Registering it as a scoped factory ensures the options (and the scoped tenancy services such as
 // ITenantConnectionStringResolver and the EF interceptors) are resolved from a real IServiceScope
@@ -320,6 +336,19 @@ builder.Services.AddScoped<IWorkflowSlaService, WorkflowSlaService>();
 builder.Services.AddScoped<WorkflowSlaEscalationNotifier>();
 builder.Services.AddScoped<FinancialAppService>();
 builder.Services.AddScoped<CommercialService>();
+builder.Services.AddScoped<IContractingCalculationService, ContractingCalculationService>();
+builder.Services.Configure<ContractingSmsOptions>(builder.Configuration.GetSection(ContractingSmsOptions.SectionName));
+builder.Services.AddScoped<IContractingSmsSender, ConfigurableSmsSender>();
+builder.Services.AddScoped<IContractingAlertMessageBuilder, ContractingAlertMessageBuilder>();
+builder.Services.AddScoped<IContractInsuranceCreditQueryService, ContractInsuranceCreditQueryService>();
+builder.Services.AddScoped<IContractingAlertEvaluatorService, ContractingAlertEvaluatorService>();
+builder.Services.AddScoped<IContractInsuranceCreditService, ContractInsuranceCreditService>();
+builder.Services.Configure<RahkaranOptions>(builder.Configuration.GetSection(RahkaranOptions.SectionName));
+builder.Services.AddScoped<IRahkaranClient, RahkaranSqlClient>();
+builder.Services.AddScoped<IRahkaranProgressStatementSyncService, RahkaranProgressStatementSyncService>();
+builder.Services.AddScoped<IContractingService, ContractingService>();
+builder.Services.AddScoped<IContractingExcelExportService, ContractingExcelExportService>();
+builder.Services.AddHostedService<ContractingAlertMonitorHostedService>();
 builder.Services.AddScoped<IOcrEngine, TesseractOcrEngine>();
 builder.Services.AddScoped<IIntakeSessionStore, DatabaseIntakeSessionStore>();
 builder.Services.AddScoped<InvoiceIntakeService>();
@@ -738,85 +767,95 @@ app.MapRazorPages();
 app.MapHealthChecks("/health");
 app.MapHub<OfficeAutomation.Hubs.AutomationHub>("/automationHub");
 
-// ── Hangfire Dashboard & Recurring Jobs ────────────────────────────────
-var hangfireDashboardPath = builder.Configuration.GetValue<string>("Hangfire:DashboardPath") ?? "/hangfire";
-app.UseHangfireDashboard(hangfireDashboardPath, new DashboardOptions
-{
-    Authorization = new[] { new HangfireDashboardAuthFilter(app.Environment.IsDevelopment()) },
-    DashboardTitle = "Rhyno ERP - مدیریت پردازش‌های پس‌زمینه (Hangfire)"
-});
-ContractHangfireJobs.RegisterRecurringJobs();
+var isTestingOrDesignTime = isEfDesignTime ||
+    string.Equals(Environment.GetEnvironmentVariable("EF_DESIGN_TIME"), "true", StringComparison.OrdinalIgnoreCase);
 
-// --- Auto-migrate ALL database contexts on startup (fail-fast) ---
-// Each context is migrated via Database.MigrateAsync(). If any context fails,
-// the exception is logged and re-thrown immediately so the app does NOT start
-// with a partially-migrated database.
-logger.LogInformation("Starting database migrations for all contexts...");
-await DatabaseMigrationService.MigrateAllAsync(app.Services, logger);
-logger.LogInformation("All database context migrations applied successfully on startup.");
+if (!isTestingOrDesignTime)
+{
+    // --- Auto-migrate ALL database contexts on startup (fail-fast) ---
+    // Each context is migrated via Database.MigrateAsync(). If any context fails,
+    // the exception is logged and re-thrown immediately so the app does NOT start
+    // with a partially-migrated database.
+    logger.LogInformation("Starting database migrations for all contexts...");
+    await DatabaseMigrationService.MigrateAllAsync(app.Services, logger);
+    logger.LogInformation("All database context migrations applied successfully on startup.");
 
-// --- Seed Chart of Accounts from hesab.txt (idempotent) ---
-try
-{
-    using var coaScope = app.Services.CreateScope();
-    var coaSeeder = coaScope.ServiceProvider.GetRequiredService<OfficeAutomation.Services.Financial.ChartOfAccountsSeeder>();
-    var hesabPath = Path.Combine(Directory.GetCurrentDirectory(), "hesab.txt");
-    await coaSeeder.SeedAsync(hesabPath);
-    logger.LogInformation("ChartOfAccountsSeeder executed successfully.");
-}
-catch (Exception ex)
-{
-    logger.LogWarning(ex, "ChartOfAccountsSeeder failed: {Message}", ex.Message);
-}
+    // ── Hangfire Dashboard & Recurring Jobs ────────────────────────────────
+    var hangfireDashboardPath = builder.Configuration.GetValue<string>("Hangfire:DashboardPath") ?? "/hangfire";
+    app.UseHangfireDashboard(hangfireDashboardPath, new DashboardOptions
+    {
+        Authorization = new[] { new HangfireDashboardAuthFilter(app.Environment.IsDevelopment()) },
+        DashboardTitle = "Rhyno ERP - مدیریت پردازش‌های پس‌زمینه (Hangfire)"
+    });
+    ContractHangfireJobs.RegisterRecurringJobs();
 
-// --- Seed mock vouchers (idempotent) ---
-try
-{
-    using var mockScope = app.Services.CreateScope();
-    var mockSeeder = mockScope.ServiceProvider.GetRequiredService<OfficeAutomation.Services.Financial.MockVoucherSeeder>();
-    await mockSeeder.SeedAsync();
-    logger.LogInformation("MockVoucherSeeder executed successfully.");
-}
-catch (Exception ex)
-{
-    logger.LogWarning(ex, "MockVoucherSeeder failed: {Message}", ex.Message);
-}
+    // --- Seed Chart of Accounts from hesab.txt (idempotent) ---
+    try
+    {
+        using var coaScope = app.Services.CreateScope();
+        var coaSeeder = coaScope.ServiceProvider.GetRequiredService<OfficeAutomation.Services.Financial.ChartOfAccountsSeeder>();
+        var hesabPath = Path.Combine(Directory.GetCurrentDirectory(), "hesab.txt");
+        await coaSeeder.SeedAsync(hesabPath);
+        logger.LogInformation("ChartOfAccountsSeeder executed successfully.");
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "ChartOfAccountsSeeder failed: {Message}", ex.Message);
+    }
 
-// --- Seed ContractTypeField definitions (idempotent, runs after migration) ---
-try
-{
-    using var seedScope = app.Services.CreateScope();
-    var fieldSeeder = seedScope.ServiceProvider.GetRequiredService<ContractTypeFieldSeeder>();
-    await fieldSeeder.SeedAsync();
-    logger.LogInformation("ContractTypeFieldSeeder executed successfully.");
-}
-catch (Exception ex)
-{
-    logger.LogWarning(ex, "ContractTypeFieldSeeder failed (DB may not be ready): {Message}", ex.Message);
-}
+    // --- Seed mock vouchers (idempotent) ---
+    try
+    {
+        using var mockScope = app.Services.CreateScope();
+        var mockSeeder = mockScope.ServiceProvider.GetRequiredService<OfficeAutomation.Services.Financial.MockVoucherSeeder>();
+        await mockSeeder.SeedAsync();
+        logger.LogInformation("MockVoucherSeeder executed successfully.");
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "MockVoucherSeeder failed: {Message}", ex.Message);
+    }
 
-if (builder.Configuration.GetValue("Bootstrap:RunOnStartup", false))
-{
-    logger.LogWarning("Bootstrap:RunOnStartup is enabled. Run database/bootstrap tasks only after SQL Server is confirmed available.");
+    // --- Seed ContractTypeField definitions (idempotent, runs after migration) ---
+    try
+    {
+        using var seedScope = app.Services.CreateScope();
+        var fieldSeeder = seedScope.ServiceProvider.GetRequiredService<ContractTypeFieldSeeder>();
+        await fieldSeeder.SeedAsync();
+        logger.LogInformation("ContractTypeFieldSeeder executed successfully.");
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "ContractTypeFieldSeeder failed (DB may not be ready): {Message}", ex.Message);
+    }
 
-    // Additional bootstrap tasks can be added here.
+    if (builder.Configuration.GetValue("Bootstrap:RunOnStartup", false))
+    {
+        logger.LogWarning("Bootstrap:RunOnStartup is enabled. Run database/bootstrap tasks only after SQL Server is confirmed available.");
+
+        // Additional bootstrap tasks can be added here.
+    }
+    else
+    {
+        logger.LogInformation("Startup bootstrap skipped because Bootstrap:RunOnStartup is disabled.");
+    }
+
+    // --- Bootstrap Admin User (always runs, idempotent) ---
+    try
+    {
+        using var adminScope = app.Services.CreateScope();
+        var seeder = adminScope.ServiceProvider.GetRequiredService<BootstrapAdminSeeder>();
+        await seeder.SeedAsync();
+        logger.LogInformation("BootstrapAdmin: seed completed.");
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "BootstrapAdmin: seed failed (DB may not be ready): {Message}", ex.Message);
+    }
 }
 else
 {
-    logger.LogInformation("Startup bootstrap skipped because Bootstrap:RunOnStartup is disabled.");
-}
-
-// --- Bootstrap Admin User (always runs, idempotent) ---
-try
-{
-    using var adminScope = app.Services.CreateScope();
-    var seeder = adminScope.ServiceProvider.GetRequiredService<BootstrapAdminSeeder>();
-    await seeder.SeedAsync();
-    logger.LogInformation("BootstrapAdmin: seed completed.");
-}
-catch (Exception ex)
-{
-    logger.LogWarning(ex, "BootstrapAdmin: seed failed (DB may not be ready): {Message}", ex.Message);
+    logger.LogInformation("Testing or design-time environment detected. Skipping startup database migrations and seeders.");
 }
 
 // --- Startup License Check (Graceful degradation into Locked mode) ---
