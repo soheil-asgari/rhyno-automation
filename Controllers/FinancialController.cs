@@ -464,7 +464,7 @@ public class FinancialController : Controller
             await _appService.EnsureCurrentFiscalYearAsync(cancellationToken);
             try
             {
-                await _ledgerService.CreateManualVoucherAsync(model, cancellationToken);
+                await _ledgerService.CreateManualVoucherAsync(model, null, cancellationToken);
                 TempData["SuccessMessage"] = "سند حسابداری ذخیره شد.";
                 return RedirectToAction(nameof(LedgerOperations));
             }

@@ -1,0 +1,66 @@
+@model OfficeAutomation.Modules.Finance.Domain.VoucherHeader?
+@{
+    var currentUserName = User?.Identity?.Name ?? "کاربر";
+    var jalaliDate = "";
+    if (Model != null)
+    {
+        var cal = new System.Globalization.PersianCalendar();
+        try { jalaliDate = $"{cal.GetYear(Model.VoucherDate):0000}/{cal.GetMonth(Model.VoucherDate):00}/{cal.GetDayOfMonth(Model.VoucherDate):00}"; }
+        catch { jalaliDate = ""; }
+    }
+}
+<section class="acc-card acc-header-card" aria-labelledby="accHeaderTitle">
+    <header class="acc-card-head">
+        <h2 id="accHeaderTitle"><i class="bi bi-journal-text" aria-hidden="true"></i> مشخصات سند</h2>
+    </header>
+
+    <div class="acc-form-grid">
+        <div class="acc-field">
+            <label for="accDocumentNo">شماره سند</label>
+            <input id="accDocumentNo" class="acc-input acc-input-ro acc-num" type="text" readonly
+                   data-readonly="documentNo" value="@(Model?.VoucherNumber?.ToString() ?? "[جدید]")" />
+        </div>
+
+        <div class="acc-field">
+            <label for="accDailyNo">شماره روزانه</label>
+            <input id="accDailyNo" class="acc-input acc-input-ro acc-num" type="text" readonly
+                   data-readonly="dailyNo" value="@(Model?.SequenceNumber.ToString() ?? "خودکار")" />
+        </div>
+
+        <div class="acc-field">
+            <label for="accIssuer">صادرکننده</label>
+            <input id="accIssuer" class="acc-input acc-input-ro" type="text" readonly
+                   data-readonly="issuer" value="@(Model?.IssuedBy ?? currentUserName)" />
+        </div>
+
+        <div class="acc-field">
+            <label for="accVoucherDate"><span class="acc-req" aria-hidden="true">*</span> تاریخ سند</label>
+            <input id="accVoucherDate" class="acc-input acc-num" type="text" inputmode="numeric"
+                   data-field="voucherDate" placeholder="۱۴۰۴/۰۱/۰۱" autocomplete="off"
+                   value="@jalaliDate" aria-required="true" />
+            <small class="acc-error" data-error-for="voucherDate" hidden></small>
+        </div>
+
+        <div class="acc-field">
+            <label for="accJournalType"><span class="acc-req" aria-hidden="true">*</span> نوع سند</label>
+            <select id="accJournalType" class="acc-input" data-field="journalTypeId" aria-required="true">
+                <option value="">بارگذاری…</option>
+            </select>
+            <small class="acc-error" data-error-for="journalTypeId" hidden></small>
+        </div>
+
+        <div class="acc-field">
+            <label for="accReferenceNo">شماره عطف</label>
+            <input id="accReferenceNo" class="acc-input acc-num" type="text"
+                   data-field="referenceNo" placeholder="-" autocomplete="off"
+                   value="@(Model?.Reference ?? "")" />
+        </div>
+
+        <div class="acc-field acc-field-wide">
+            <label for="accDescription">شرح اصلی</label>
+            <input id="accDescription" class="acc-input" type="text"
+                   data-field="description" placeholder="شرح سند حسابداری…" autocomplete="off"
+                   value="@(Model?.Description ?? "")" />
+        </div>
+    </div>
+</section>

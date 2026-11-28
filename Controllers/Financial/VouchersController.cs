@@ -1,36 +1,44 @@
 using OfficeAutomation.Services.Licensing;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using OfficeAutomation.Filters;
 using OfficeAutomation.Models;
 using OfficeAutomation.DTOs.Api.v1;
+using OfficeAutomation.Modules.Finance.Application;
 using OfficeAutomation.Services;
+using OfficeAutomation.Services.Security;
 using OfficeAutomation.Modules.Finance.Domain;
 using OfficeAutomation.Modules.Finance.Infrastructure.Persistence;
 
 namespace OfficeAutomation.Controllers.Financial
 {
+    [Authorize]
+    [RequireAccessArea("Finance")]
     [RequiresModule(LicensableModules.Financial)]
 public class VouchersController : Controller
     {
         private readonly FinanceDbContext _context;
+        private readonly FinanceLedgerService _ledgerService;
 
-        public VouchersController(FinanceDbContext context)
+        public VouchersController(FinanceDbContext context, FinanceLedgerService ledgerService)
         {
             _context = context;
+            _ledgerService = ledgerService;
         }
 
         [HttpGet("/Finance/Vouchers")]
         public IActionResult Index()
         {
-            return PartialView("~/Views/Accounting/_VoucherListPartial.cshtml");
+            return View("~/Views/Accounting/VoucherList.cshtml");
         }
 
         [HttpGet("/Finance/Vouchers/Create")]
         public async Task<IActionResult> Create()
         {
             await PopulateViewBagsAsync();
-            return PartialView("~/Views/Accounting/_VoucherEditPartial.cshtml");
+            return View("~/Views/Accounting/VoucherEdit.cshtml", null);
         }
 
         [HttpGet("/Finance/Vouchers/Edit/{id}")]
@@ -40,12 +48,17 @@ public class VouchersController : Controller
             var voucher = await _context.VoucherHeaders
                 .AsNoTracking()
                 .Include(v => v.Lines.OrderBy(l => l.DisplayOrder))
+                    .ThenInclude(l => l.SubsidiaryAccount)
+                        .ThenInclude(s => s.GeneralAccount)
+                            .ThenInclude(g => g.AccountGroup)
+                .Include(v => v.Lines)
+                    .ThenInclude(l => l.FloatingDetailAccount)
                 .Include(v => v.JournalType)
                 .FirstOrDefaultAsync(v => v.Id == id);
 
             if (voucher == null) return NotFound();
 
-            return PartialView("~/Views/Accounting/_VoucherEditPartial.cshtml", voucher);
+            return View("~/Views/Accounting/VoucherEdit.cshtml", voucher);
         }
 
         private async Task PopulateViewBagsAsync()
@@ -203,6 +216,28 @@ public class VouchersController : Controller
             return Ok(items);
         }
 
+        [HttpGet("/api/vouchers/defaults")]
+        public async Task<IActionResult> GetDefaults()
+        {
+            var userName = User.FindFirstValue(ClaimTypes.Name)
+                ?? User.FindFirstValue("name")
+                ?? "کاربر";
+
+            var nextSeq = (await _context.VoucherHeaders.MaxAsync(v => (int?)v.SequenceNumber) ?? 0) + 1;
+
+            var calendar = new System.Globalization.PersianCalendar();
+            var today = DateTime.Today;
+            var todayJalali = $"{calendar.GetYear(today):0000}/{calendar.GetMonth(today):00}/{calendar.GetDayOfMonth(today):00}";
+
+            return Ok(new
+            {
+                issuer = userName,
+                todayJalali,
+                nextDailyNo = nextSeq,
+                documentNo = (string?)null
+            });
+        }
+
         [HttpGet("/api/vouchers/journal-types")]
         public async Task<IActionResult> GetJournalTypes()
         {
@@ -229,7 +264,11 @@ public class VouchersController : Controller
             return Ok(items);
         }
 
+        /// <summary>
+        /// Creates a new voucher. Editing an existing voucher must use PUT /api/vouchers/{id}.
+        /// </summary>
         [HttpPost("/api/vouchers/save")]
+        [PermissionAuthorize("Finance.Create")]
         public async Task<IActionResult> Save([FromBody] SaveVoucherRequest request)
         {
             try
@@ -237,91 +276,126 @@ public class VouchersController : Controller
                 if (request.Lines == null || request.Lines.Count < 2)
                     return BadRequest(new { message = "سند باید حداقل دو سطر داشته باشد." });
 
-                decimal totalDebit = 0, totalCredit = 0;
-                foreach (var line in request.Lines)
+                var conflictingLine = request.Lines.FirstOrDefault(l => l.DebitAmount > 0 && l.CreditAmount > 0);
+                if (conflictingLine != null)
+                    return BadRequest(new { message = "هر سطر فقط باید بدهکار یا بستانکار باشد." });
+
+                if (request.Lines.Any(l => l.SubsidiaryAccountId <= 0))
+                    return BadRequest(new { message = "کد معین برای تمام سطرها الزامی است." });
+
+                var model = BuildManualVoucherModel(request, out var dateError);
+                if (dateError != null)
+                    return BadRequest(new { message = dateError });
+
+                var userName = CurrentUserName;
+                var voucher = await _ledgerService.CreateManualVoucherAsync(model, userName);
+
+                return Ok(new
                 {
-                    if (line.SubsidiaryAccountId <= 0)
-                        return BadRequest(new { message = "کد معین برای تمام سطرها الزامی است." });
-                    totalDebit += line.DebitAmount;
-                    totalCredit += line.CreditAmount;
-                }
-
-                if (totalDebit != totalCredit)
-                    return BadRequest(new { message = "بدهکار و بستانکار سند تراز نیست." });
-
-                DateTime voucherDate;
-                if (!string.IsNullOrWhiteSpace(request.VoucherDate))
-                    voucherDate = ParsePersianDate(request.VoucherDate);
-                else
-                    voucherDate = DateTime.Today;
-
-                var userName = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue("name") ?? "کاربر";
-
-                FiscalYear? fiscalYear = null;
-                if (request.FiscalYearId > 0)
-                    fiscalYear = await _context.FiscalYears!
-                        .FirstOrDefaultAsync(f => f.Id == request.FiscalYearId && !f.IsClosed);
-
-                fiscalYear ??= await _context.FiscalYears!
-                    .Where(f => !f.IsClosed && f.StartDate <= voucherDate && f.EndDate >= voucherDate)
-                    .FirstOrDefaultAsync();
-
-                var journalType = await _context.Set<JournalType>()
-                    .FirstOrDefaultAsync(j => j.Id == request.JournalTypeId);
-
-                var nextSeq = await _context.VoucherHeaders
-                    .MaxAsync(v => (int?)v.SequenceNumber) ?? 0;
-                nextSeq++;
-
-                var voucher = new VoucherHeader
-                {
-                    VoucherNumber = nextSeq,
-                    DocumentNumber = nextSeq.ToString(),
-                    VoucherDate = voucherDate,
-                    Status = VoucherStatus.Draft,
-                    PostingStatus = PostingStatus.Draft,
-                    JournalTypeId = request.JournalTypeId,
-                    JournalType = journalType!,
-                    FiscalYearId = fiscalYear?.Id ?? 0,
-                    FiscalYear = fiscalYear!,
-                    Description = request.Description ?? "",
-                    Reference = request.ReferenceNo ?? "",
-                    SequenceNumber = nextSeq,
-                    TotalDebits = totalDebit,
-                    TotalCredits = totalCredit,
-                    IssuedBy = userName,
-                    IssuedAt = DateTimeOffset.UtcNow,
-                    LastModifiedBy = userName,
-                    LastModifiedAt = DateTimeOffset.UtcNow,
-                    Lines = new List<VoucherLine>()
-                };
-
-                int displayOrder = 1;
-                foreach (var lineReq in request.Lines)
-                {
-                    var line = new VoucherLine
-                    {
-                        VoucherHeaderId = voucher.Id,
-                        SubsidiaryAccountId = lineReq.SubsidiaryAccountId,
-                        FloatingDetailAccountId = lineReq.FloatingDetailAccountId,
-                        DebitAmount = lineReq.DebitAmount,
-                        CreditAmount = lineReq.CreditAmount,
-                        Narration = lineReq.Narration ?? "",
-                        DisplayOrder = displayOrder++
-                    };
-                    voucher.Lines.Add(line);
-                }
-
-                _context.VoucherHeaders.Add(voucher);
-                await _context.SaveChangesAsync();
-
-                return Ok(new { id = voucher.Id, voucherNo = voucher.VoucherNumber.ToString(), message = "سند با موفقیت ثبت شد." });
+                    id = voucher.Id,
+                    voucherNo = voucher.VoucherNumber?.ToString() ?? voucher.SequenceNumber.ToString(),
+                    message = "سند با موفقیت ثبت شد."
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { message = ex.Message, detail = ex.InnerException?.Message });
+                return StatusCode(500, new { message = "خطای غیرمنتظره در ذخیره سند.", detail = ex.Message });
             }
         }
+
+        /// <summary>
+        /// Updates an existing voucher in place (same Id, same sequence number).
+        /// Posted/Permanent vouchers are rejected; fiscal-year moves are rejected.
+        /// </summary>
+        [HttpPut("/api/vouchers/{id:int}")]
+        [PermissionAuthorize("Finance.Edit")]
+        public async Task<IActionResult> Update(int id, [FromBody] SaveVoucherRequest request)
+        {
+            try
+            {
+                if (request.Lines == null || request.Lines.Count < 2)
+                    return BadRequest(new { message = "سند باید حداقل دو سطر داشته باشد." });
+
+                var conflictingLine = request.Lines.FirstOrDefault(l => l.DebitAmount > 0 && l.CreditAmount > 0);
+                if (conflictingLine != null)
+                    return BadRequest(new { message = "هر سطر فقط باید بدهکار یا بستانکار باشد." });
+
+                if (request.Lines.Any(l => l.SubsidiaryAccountId <= 0))
+                    return BadRequest(new { message = "کد معین برای تمام سطرها الزامی است." });
+
+                var createModel = BuildManualVoucherModel(request, out var dateError);
+                if (dateError != null)
+                    return BadRequest(new { message = dateError });
+
+                var userName = CurrentUserName;
+                var updateModel = new SimpleVoucherUpdateVM
+                {
+                    VoucherDate = createModel.VoucherDate,
+                    JournalTypeId = createModel.JournalTypeId,
+                    Description = createModel.Description,
+                    Reference = request.ReferenceNo,
+                    Lines = createModel.Lines
+                };
+                var voucher = await _ledgerService.UpdateManualVoucherAsync(id, updateModel, userName);
+
+                return Ok(new
+                {
+                    id = voucher.Id,
+                    voucherNo = voucher.VoucherNumber?.ToString() ?? voucher.SequenceNumber.ToString(),
+                    message = "سند با موفقیت به‌روزرسانی شد."
+                });
+            }
+            catch (KeyNotFoundException)
+            {
+                return NotFound(new { message = "سند یافت نشد." });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = "خطای غیرمنتظره در به‌روزرسانی سند.", detail = ex.Message });
+            }
+        }
+
+        private static SimpleVoucherCreateVM BuildManualVoucherModel(SaveVoucherRequest request, out string? dateError)
+        {
+            dateError = null;
+            var voucherDate = DateTime.Today;
+            if (!string.IsNullOrWhiteSpace(request.VoucherDate))
+            {
+                var parsed = ParsePersianDateStrict(request.VoucherDate);
+                if (parsed == null)
+                {
+                    dateError = "تاریخ سند معتبر نیست. قالب صحیح: YYYY/MM/DD (شمسی).";
+                    return new SimpleVoucherCreateVM();
+                }
+                voucherDate = parsed.Value;
+            }
+
+            return new SimpleVoucherCreateVM
+            {
+                VoucherDate = voucherDate,
+                JournalTypeId = request.JournalTypeId,
+                Description = request.Description ?? string.Empty,
+                Lines = request.Lines.Select(l => new SimpleVoucherLineVM
+                {
+                    SubsidiaryAccountId = l.SubsidiaryAccountId,
+                    FloatingDetailAccountId = l.FloatingDetailAccountId,
+                    DebitAmount = l.DebitAmount,
+                    CreditAmount = l.CreditAmount,
+                    Narration = l.Narration
+                }).ToList()
+            };
+        }
+
+        private string CurrentUserName =>
+            User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue("name") ?? "کاربر";
 
         [HttpGet("/api/vouchers/{id}")]
         public async Task<IActionResult> GetById(int id)
@@ -331,6 +405,11 @@ public class VouchersController : Controller
                 .Include(v => v.JournalType)
                 .Include(v => v.FiscalYear)
                 .Include(v => v.Lines.OrderBy(l => l.DisplayOrder))
+                    .ThenInclude(l => l.SubsidiaryAccount)
+                        .ThenInclude(s => s.GeneralAccount)
+                            .ThenInclude(g => g.AccountGroup)
+                .Include(v => v.Lines)
+                    .ThenInclude(l => l.FloatingDetailAccount)
                 .FirstOrDefaultAsync(v => v.Id == id);
 
             if (voucher == null) return NotFound(new { message = "سند یافت نشد." });
@@ -339,7 +418,8 @@ public class VouchersController : Controller
             {
                 id = voucher.Id,
                 voucherNo = voucher.VoucherNumber.ToString() ?? "",
-                voucherDate = voucher.VoucherDate.ToString("yyyy/MM/dd"),
+                // Jalali calendar: the voucher screen treats dates as Shamsi.
+                voucherDate = ToJalaliString(voucher.VoucherDate),
                 status = voucher.Status.ToString(),
                 postingStatus = voucher.PostingStatus,
                 journalTypeId = voucher.JournalTypeId,
@@ -356,7 +436,15 @@ public class VouchersController : Controller
                 {
                     id = l.Id,
                     subsidiaryAccountId = l.SubsidiaryAccountId,
+                    subsidiaryCode = l.SubsidiaryAccount != null ? l.SubsidiaryAccount.Code : "",
+                    subsidiaryName = l.SubsidiaryAccount != null ? l.SubsidiaryAccount.Name : "",
+                    generalCode = l.SubsidiaryAccount != null && l.SubsidiaryAccount.GeneralAccount != null ? l.SubsidiaryAccount.GeneralAccount.Code : "",
+                    generalName = l.SubsidiaryAccount != null && l.SubsidiaryAccount.GeneralAccount != null ? l.SubsidiaryAccount.GeneralAccount.Name : "",
+                    groupCode = l.SubsidiaryAccount != null && l.SubsidiaryAccount.GeneralAccount != null && l.SubsidiaryAccount.GeneralAccount.AccountGroup != null ? l.SubsidiaryAccount.GeneralAccount.AccountGroup.Code : "",
+                    groupName = l.SubsidiaryAccount != null && l.SubsidiaryAccount.GeneralAccount != null && l.SubsidiaryAccount.GeneralAccount.AccountGroup != null ? l.SubsidiaryAccount.GeneralAccount.AccountGroup.Name : "",
                     floatingDetailAccountId = l.FloatingDetailAccountId,
+                    floatingCode = l.FloatingDetailAccount != null ? l.FloatingDetailAccount.Code : "",
+                    floatingName = l.FloatingDetailAccount != null ? l.FloatingDetailAccount.Name : "",
                     debitAmount = l.DebitAmount,
                     creditAmount = l.CreditAmount,
                     narration = l.Narration ?? "",
@@ -367,22 +455,69 @@ public class VouchersController : Controller
             return Ok(result);
         }
 
-        private DateTime ParsePersianDate(string persianDate)
+        private static DateTime? ParsePersianDateStrict(string persianDate)
         {
+            var normalized = NormalizeDigits(persianDate).Trim();
+            var parts = normalized.Split('/');
+            if (parts.Length != 3) return null;
+
+            if (!int.TryParse(parts[0], out var y) ||
+                !int.TryParse(parts[1], out var m) ||
+                !int.TryParse(parts[2], out var d))
+            {
+                return null;
+            }
+
+            if (y is < 1200 or > 1700 || m is < 1 or > 12 || d is < 1 or > 31)
+            {
+                return null;
+            }
+
             try
             {
-                var parts = persianDate.Split('/');
-                if (parts.Length == 3 &&
-                    int.TryParse(parts[0], out var y) &&
-                    int.TryParse(parts[1], out var m) &&
-                    int.TryParse(parts[2], out var d))
+                var calendar = new System.Globalization.PersianCalendar();
+                var result = calendar.ToDateTime(y, m, d, 0, 0, 0, 0);
+                // Round-trip guard rejects impossible dates such as 1403/12/30 in non-leap years.
+                if (calendar.GetYear(result) != y || calendar.GetMonth(result) != m || calendar.GetDayOfMonth(result) != d)
                 {
-                    var calendar = new System.Globalization.PersianCalendar();
-                    return calendar.ToDateTime(y, m, d, 0, 0, 0, 0);
+                    return null;
                 }
+                return result;
             }
-            catch { }
-            return DateTime.Today;
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string NormalizeDigits(string value)
+        {
+            var map = new (char Persian, char Latin)[]
+            {
+                ('۰', '0'), ('۱', '1'), ('۲', '2'), ('۳', '3'), ('۴', '4'),
+                ('۵', '5'), ('۶', '6'), ('۷', '7'), ('۸', '8'), ('۹', '9'),
+                ('٠', '0'), ('١', '1'), ('٢', '2'), ('٣', '3'), ('٤', '4'),
+                ('٥', '5'), ('٦', '6'), ('٧', '7'), ('٨', '8'), ('٩', '9')
+            };
+            foreach (var (persian, latin) in map)
+            {
+                value = value.Replace(persian, latin);
+            }
+            return value;
+        }
+
+        private DateTime ParsePersianDate(string persianDate)
+        {
+            return ParsePersianDateStrict(persianDate) ?? DateTime.Today;
+        }
+
+        private static string ToJalaliString(DateTime gregorianDate)
+        {
+            var calendar = new System.Globalization.PersianCalendar();
+            return string.Format("{0:0000}/{1:00}/{2:00}",
+                calendar.GetYear(gregorianDate),
+                calendar.GetMonth(gregorianDate),
+                calendar.GetDayOfMonth(gregorianDate));
         }
     }
 

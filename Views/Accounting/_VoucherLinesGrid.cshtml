@@ -1,0 +1,39 @@
+@* Lines grid host + row action toolbar. The grid itself is rendered by JS. *@
+<section class="acc-card acc-grid-card" aria-labelledby="accGridTitle">
+    <header class="acc-card-head acc-grid-head">
+        <h2 id="accGridTitle"><i class="bi bi-list-columns-reverse" aria-hidden="true"></i> سطرهای سند</h2>
+        <div class="acc-grid-tools" role="toolbar" aria-label="ابزار سطرها">
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-success" data-action="addRow" title="سطر جدید (Insert)">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i><span>سطر جدید</span>
+            </button>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-danger" data-action="deleteRow" title="حذف سطر (Ctrl+Delete)">
+                <i class="bi bi-x-lg" aria-hidden="true"></i><span>حذف</span>
+            </button>
+            <span class="acc-toolbar-sep" aria-hidden="true"></span>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="copy" title="کپی سطر" aria-label="کپی">
+                <i class="bi bi-files" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="cut" title="برش سطر" aria-label="برش">
+                <i class="bi bi-scissors" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="paste" title="چسباندن سطر" aria-label="چسباندن">
+                <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="duplicate" title="تکثیر سطر (Ctrl+D)" aria-label="تکثیر">
+                <i class="bi bi-copy" aria-hidden="true"></i>
+            </button>
+            <span class="acc-toolbar-sep" aria-hidden="true"></span>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="moveUp" title="انتقال به بالا" aria-label="انتقال به بالا">
+                <i class="bi bi-arrow-up" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="moveDown" title="انتقال به پایین" aria-label="انتقال به پایین">
+                <i class="bi bi-arrow-down" aria-hidden="true"></i>
+            </button>
+        </div>
+    </header>
+
+    <div class="acc-grid-alert" data-error-for="lines" role="alert" hidden></div>
+    <div class="acc-grid-alert" data-error-for="balance" role="alert" hidden></div>
+
+    <div id="documentLinesGrid" class="acc-grid-host"></div>
+</section>

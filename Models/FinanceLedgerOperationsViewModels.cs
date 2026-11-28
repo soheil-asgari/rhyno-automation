@@ -70,6 +70,19 @@ public sealed class SimpleVoucherCreateVM
     ];
 }
 
+/// <summary>
+/// Update payload for an existing voucher. Identity, sequence and voucher
+/// numbers are never part of the payload; they are preserved by the service.
+/// </summary>
+public sealed class SimpleVoucherUpdateVM
+{
+    public DateTime VoucherDate { get; set; } = DateTime.Today;
+    public int JournalTypeId { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public string? Reference { get; set; }
+    public List<SimpleVoucherLineVM> Lines { get; set; } = [];
+}
+
 public sealed class SimpleVoucherLineVM
 {
     public int SubsidiaryAccountId { get; set; }

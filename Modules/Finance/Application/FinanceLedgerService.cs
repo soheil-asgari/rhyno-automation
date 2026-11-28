@@ -187,7 +187,10 @@ public class FinanceLedgerService
         return voucher;
     }
 
-    public async Task<VoucherHeader> CreateManualVoucherAsync(SimpleVoucherCreateVM model, CancellationToken cancellationToken = default)
+    public async Task<VoucherHeader> CreateManualVoucherAsync(
+        SimpleVoucherCreateVM model,
+        string? issuedBy = null,
+        CancellationToken cancellationToken = default)
     {
         var validLines = model.Lines
             .Where(item => item.SubsidiaryAccountId > 0 && (item.DebitAmount > 0 || item.CreditAmount > 0 || item.ForeignAmount.HasValue))
@@ -243,6 +246,8 @@ public class FinanceLedgerService
             Description = model.Description.Trim(),
             FiscalYearId = fiscalYear.Id,
             JournalTypeId = journalType.Id,
+            IssuedBy = issuedBy,
+            LastModifiedBy = issuedBy,
             Status = VoucherStatus.Draft,
             PostingStatus = PostingStatus.Draft,
             Lines = validLines.Select((line, index) => new VoucherLine
@@ -285,6 +290,131 @@ public class FinanceLedgerService
 
         _context.VoucherHeaders.Add(voucher);
         await _context.SaveChangesAsync(cancellationToken);
+        return voucher;
+    }
+
+    /// <summary>
+    /// Updates an existing manual voucher in place, preserving its identity and
+    /// sequence/voucher numbers. Only Draft/Reviewed/Approved vouchers are editable.
+    /// </summary>
+    public async Task<VoucherHeader> UpdateManualVoucherAsync(
+        int voucherId,
+        SimpleVoucherUpdateVM model,
+        string? modifiedBy = null,
+        CancellationToken cancellationToken = default)
+    {
+        var voucher = await _context.VoucherHeaders
+            .Include(item => item.Lines)
+            .FirstOrDefaultAsync(item => item.Id == voucherId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Voucher '{voucherId}' was not found.");
+
+        if (voucher.Status is VoucherStatus.Permanent or VoucherStatus.Posted or VoucherStatus.Reversed ||
+            string.Equals(voucher.PostingStatus, PostingStatus.Posted, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("اسناد قطعی یا ثبت‌شده قابل ویرایش نیستند. برای اصلاح از سند معکوس استفاده کنید.");
+        }
+
+        var validLines = model.Lines
+            .Where(item => item.SubsidiaryAccountId > 0 && (item.DebitAmount > 0 || item.CreditAmount > 0 || item.ForeignAmount.HasValue))
+            .ToList();
+
+        if (validLines.Count < 2)
+        {
+            throw new InvalidOperationException("حداقل دو خط معتبر برای سند لازم است.");
+        }
+
+        var conflictingLine = validLines.FirstOrDefault(item => item.DebitAmount > 0 && item.CreditAmount > 0);
+        if (conflictingLine != null)
+        {
+            throw new InvalidOperationException("هر سطر فقط باید بدهکار یا بستانکار باشد؛ ثبت هر دو مبلغ همزمان مجاز نیست.");
+        }
+
+        var journalType = await _context.JournalTypes
+            .FirstOrDefaultAsync(item => item.Id == model.JournalTypeId && item.IsActive, cancellationToken)
+            ?? throw new InvalidOperationException("نوع سند نامعتبر است.");
+
+        var voucherDate = model.VoucherDate.Date;
+        var fiscalYear = await _context.FiscalYears
+            .Where(item => item.StartDate <= voucherDate && item.EndDate >= voucherDate && !item.IsClosed)
+            .OrderByDescending(item => item.StartDate)
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException("سال مالی باز برای تاریخ سند یافت نشد.");
+
+        if (fiscalYear.Id != voucher.FiscalYearId)
+        {
+            throw new InvalidOperationException("تغییر تاریخ سند به سال مالی دیگر مجاز نیست؛ شماره‌گذاری سند در سال مالی فعلی حفظ می‌شود.");
+        }
+
+        var floatingPairs = validLines
+            .Where(item => item.FloatingDetailAccountId.HasValue)
+            .Select(item => new { item.SubsidiaryAccountId, FloatingDetailAccountId = item.FloatingDetailAccountId!.Value })
+            .Distinct()
+            .ToList();
+
+        if (floatingPairs.Count > 0)
+        {
+            var allowedPairs = await _context.SubsidiaryAccountFloatingDetails
+                .AsNoTracking()
+                .Where(item => floatingPairs.Select(pair => pair.SubsidiaryAccountId).Contains(item.SubsidiaryAccountId))
+                .Select(item => new { item.SubsidiaryAccountId, item.FloatingDetailAccountId })
+                .ToListAsync(cancellationToken);
+
+            var invalidPair = floatingPairs.FirstOrDefault(pair =>
+                !allowedPairs.Any(allowed =>
+                    allowed.SubsidiaryAccountId == pair.SubsidiaryAccountId &&
+                    allowed.FloatingDetailAccountId == pair.FloatingDetailAccountId));
+
+            if (invalidPair != null)
+            {
+                throw new InvalidOperationException("تفصیلی شناور انتخاب‌شده برای حساب معین مجاز نیست.");
+            }
+        }
+
+        voucher.VoucherDate = voucherDate;
+        voucher.JournalTypeId = journalType.Id;
+        voucher.Description = model.Description?.Trim() ?? string.Empty;
+        voucher.Reference = model.Reference?.Trim();
+        voucher.LastModifiedBy = modifiedBy;
+        voucher.LastModifiedAt = DateTimeOffset.UtcNow;
+
+        voucher.Lines.Clear();
+        var displayOrder = 1;
+        foreach (var line in validLines)
+        {
+            voucher.Lines.Add(new VoucherLine
+            {
+                SubsidiaryAccountId = line.SubsidiaryAccountId,
+                FloatingDetailAccountId = line.FloatingDetailAccountId,
+                CurrencyId = line.CurrencyId,
+                ExchangeRate = line.CurrencyId.HasValue ? line.ExchangeRate : 1m,
+                ForeignAmount = line.CurrencyId.HasValue ? line.ForeignAmount : null,
+                DebitAmount = line.DebitAmount,
+                CreditAmount = line.CreditAmount,
+                Narration = line.Narration,
+                DisplayOrder = displayOrder++
+            });
+        }
+
+        voucher.TotalDebits = voucher.Lines.Sum(item => item.DebitAmount);
+        voucher.TotalCredits = voucher.Lines.Sum(item => item.CreditAmount);
+        if (voucher.TotalDebits != voucher.TotalCredits)
+        {
+            throw new InvalidOperationException("سند حسابداری تراز نیست.");
+        }
+
+        await _voucherValidationGuard.ValidateAsync(voucher, cancellationToken);
+
+        if (_context.Database.IsRelational() && _context.Database.CurrentTransaction is null)
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        else
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
         return voucher;
     }
 
