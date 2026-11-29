@@ -293,6 +293,16 @@ public class ContractingService : IContractingService
         CreateContractDto dto,
         CancellationToken cancellationToken = default)
     {
+        // اگر تاریخ پایان اولیه خالی ولی مدت اولیه موجود است، آن را از تاریخ شروع بساز.
+        if (!dto.InitialEndDate.HasValue && dto.InitialDurationDays.HasValue && dto.InitialDurationDays.Value > 0)
+        {
+            var startBase = dto.SignDate ?? dto.LandHandoverDate;
+            if (startBase.HasValue)
+            {
+                dto.InitialEndDate = startBase.Value.AddDays(dto.InitialDurationDays.Value);
+            }
+        }
+
         var contract = new ConstructionContract
         {
             ContractNumber = dto.ContractNumber,
@@ -343,6 +353,16 @@ public class ContractingService : IContractingService
             .Include(c => c.Amendments)
             .FirstOrDefaultAsync(c => c.Id == dto.Id && !c.IsDeleted, cancellationToken)
             ?? throw new InvalidOperationException($"قرارداد با شناسه {dto.Id} یافت نشد.");
+
+        // هم‌ترازی تاریخ پایان اولیه با مدت اولیه (مشابه Create).
+        if (!dto.InitialEndDate.HasValue && dto.InitialDurationDays.HasValue && dto.InitialDurationDays.Value > 0)
+        {
+            var startBase = dto.SignDate ?? dto.LandHandoverDate;
+            if (startBase.HasValue)
+            {
+                dto.InitialEndDate = startBase.Value.AddDays(dto.InitialDurationDays.Value);
+            }
+        }
 
         contract.ContractNumber = dto.ContractNumber;
         contract.Title = dto.Title;

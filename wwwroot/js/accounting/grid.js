@@ -20,7 +20,7 @@
     var COLUMNS = [
         { key: 'index', label: '#', cls: 'col-index', editable: false },
         { key: 'account', label: 'کد معین', cls: 'col-account', editable: true },
-        { key: 'level5', label: 'سطح ۲ (تفصیلی)', cls: 'col-l5', editable: true },
+        { key: 'level5', label: 'سطح ۴ (تفصیلی)', cls: 'col-l5', editable: true },
         { key: 'level6', label: 'سطح ۵', cls: 'col-l6', editable: true },
         { key: 'level7', label: 'سطح ۶', cls: 'col-l7', editable: true },
         { key: 'description', label: 'شرح آرتیکل', cls: 'col-desc', editable: true },
@@ -36,9 +36,14 @@
         host.innerHTML =
             '<div class="dg-scroll" tabindex="-1">' +
             '  <table class="dg-table" role="grid" aria-label="سطرهای سند">' +
+            '    <colgroup>' + COLUMNS.map(function (c) {
+                return '<col data-col="' + c.key + '" class="' + c.cls + '">';
+            }).join('') +
+            '    </colgroup>' +
             '    <thead><tr>' +
             COLUMNS.map(function (c) {
-                return '<th class="' + c.cls + '" scope="col">' + c.label + '</th>';
+                return '<th class="' + c.cls + '" data-col="' + c.key + '" scope="col">' + c.label +
+                    '<span class="dg-resizer" data-resize="' + c.key + '" title="تغییر اندازه ستون"></span></th>';
             }).join('') +
             '    </tr></thead>' +
             '    <tbody></tbody>' +
@@ -51,6 +56,86 @@
         var pickers = {};     // lineId -> accountPicker
         var detailPickers = {}; // lineId -> floating detail picker
         var lastClickedId = null;
+
+        // ── Column resizing ─────────────────────────────────────────
+        var STORAGE_KEY = 'accVoucherColWidthsV2';
+        var cols = {};
+        host.querySelectorAll('colgroup col').forEach(function (col) {
+            cols[col.getAttribute('data-col')] = col;
+        });
+        var resizing = null;
+
+        function applyWidths(widths) {
+            if (!widths) return;
+            var any = false;
+            COLUMNS.forEach(function (c) {
+                var w = widths[c.key];
+                // Ignore legacy pixel widths (values above 60 cannot be sane percentages).
+                if (w && w <= 60 && cols[c.key]) { cols[c.key].style.width = w + '%'; any = true; }
+            });
+            if (any) host.querySelector('table').style.tableLayout = 'fixed';
+        }
+
+        function persistWidths() {
+            try {
+                var widths = {};
+                COLUMNS.forEach(function (c) {
+                    var col = cols[c.key];
+                    if (col && col.style.width) widths[c.key] = parseFloat(col.style.width);
+                });
+                root.localStorage.setItem(STORAGE_KEY, JSON.stringify(widths));
+            } catch (e) { /* storage unavailable */ }
+        }
+
+        function onResizeMove(e) {
+            if (!resizing) return;
+            // RTL layout: dragging the handle towards the left widens the column.
+            var tableW = resizing.col.parentElement.getBoundingClientRect().width;
+            var dxPct = (resizing.startX - e.clientX) / tableW * 100;
+            var w = Math.max(3, resizing.startW + dxPct);
+            resizing.col.style.width = w.toFixed(2) + '%';
+        }
+
+        function endResize() {
+            document.removeEventListener('mousemove', onResizeMove);
+            document.removeEventListener('mouseup', endResize);
+            document.body.classList.remove('is-col-resizing');
+            resizing = null;
+            persistWidths();
+        }
+
+        function beginResize(e, key) {
+            e.preventDefault();
+            e.stopPropagation();
+            var col = cols[key];
+            if (!col) return;
+            var table = host.querySelector('table');
+            if (table.style.tableLayout !== 'fixed') {
+                // Freeze the currently rendered widths so other columns keep their size.
+                table.style.tableLayout = 'fixed';
+                var tableW = table.getBoundingClientRect().width;
+                COLUMNS.forEach(function (c) {
+                    var th = host.querySelector('th[data-col="' + c.key + '"]');
+                    if (cols[c.key] && th) {
+                        cols[c.key].style.width = (th.getBoundingClientRect().width / tableW * 100).toFixed(2) + '%';
+                    }
+                });
+            }
+            resizing = { key: key, startX: e.clientX, startW: parseFloat(col.style.width), col: col };
+            document.addEventListener('mousemove', onResizeMove);
+            document.addEventListener('mouseup', endResize);
+            document.body.classList.add('is-col-resizing');
+        }
+
+        host.querySelectorAll('.dg-resizer').forEach(function (handle) {
+            handle.addEventListener('mousedown', function (e) {
+                beginResize(e, handle.getAttribute('data-resize'));
+            });
+        });
+
+        try {
+            applyWidths(JSON.parse(root.localStorage.getItem(STORAGE_KEY) || 'null'));
+        } catch (e) { /* storage unavailable */ }
 
         function cellClass(col, line) {
             var cls = 'dg-cell ' + col.cls;

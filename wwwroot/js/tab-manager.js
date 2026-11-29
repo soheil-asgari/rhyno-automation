@@ -361,6 +361,13 @@
         // Only intercept same-origin, non-download, no-target links (GET navigation)
         if (link.hasAttribute('download') || link.hasAttribute('target')) return false;
 
+        // Never hijack file-download / export endpoints into an iframe tab —
+        // those return binary attachments, not HTML views, and would otherwise
+        // hang forever on the "در حال بارگذاری..." spinner.
+        if (link.hasAttribute('data-export-excel') || link.hasAttribute('data-export')) return false;
+        if (link.hasAttribute('data-no-tab')) return false;
+        if (/\/(Export|Download|File|Attachment)/i.test(href)) return false;
+
         // 1) Never hijack clicks on form submission controls.
         if (isSubmitControl(e && e.target)) return false;
 

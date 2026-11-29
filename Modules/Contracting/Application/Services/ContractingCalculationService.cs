@@ -134,6 +134,19 @@ public class ContractingCalculationService : IContractingCalculationService
         {
             contract.EffectiveEndDate = contract.InitialEndDate.Value.AddDays(approvedDurationDays);
         }
+        else if (contract.InitialDurationDays.HasValue && contract.InitialDurationDays.Value > 0)
+        {
+            // اگر تاریخ پایان اولیه ثبت نشده باشد، آن را از تاریخ شروع
+            // (ابلاغ/امضا یا تحویل زمین) + مدت اولیه بازسازی می‌کنیم تا
+            // «روزهای باقیمانده» در گرید صفر نشود.
+            var startBase = contract.SignDate ?? contract.LandHandoverDate;
+            if (startBase.HasValue)
+            {
+                var baseEnd = startBase.Value.AddDays(contract.InitialDurationDays.Value);
+                contract.InitialEndDate = baseEnd;
+                contract.EffectiveEndDate = baseEnd.AddDays(approvedDurationDays);
+            }
+        }
         else if (contract.LandHandoverDate.HasValue && contract.InitialDurationDays.HasValue)
         {
             var baseEnd = contract.LandHandoverDate.Value.AddDays(contract.InitialDurationDays.Value);

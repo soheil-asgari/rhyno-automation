@@ -1,0 +1,97 @@
+@{
+    ViewData["Title"] = "دفتر معین گردش";
+    var level = Context.Request.Query["level"].ToString();
+    var code = Context.Request.Query["code"].ToString();
+    var name = Context.Request.Query["name"].ToString();
+}
+<link rel="stylesheet" href="~/css/financial/account-review-transactions.css" asp-append-version="true" />
+
+<div class="tx-page" dir="rtl">
+    <!-- Top toolbar -->
+    <div class="tx-toolbar">
+        <div class="tx-toolbar-right">
+            <button type="button" id="btnBack" class="tx-tbtn" title="بازگشت">
+                <i class="bi bi-arrow-bar-right"></i> بازگشت
+            </button>
+            <button type="button" id="btnPrint" class="tx-tbtn" title="چاپ">
+                <i class="bi bi-printer"></i> گزارش
+            </button>
+        </div>
+    </div>
+
+    <!-- Account caption -->
+    <div class="tx-caption">
+        <span class="tx-caption-label">معین: @code@(!string.IsNullOrWhiteSpace(name) ? " - " + name : "")</span>
+        <h1 class="tx-caption-title">دفتر معین گردش <span class="tx-caption-sub">ريز گردش</span></h1>
+    </div>
+
+    <!-- Grid -->
+    <div class="tx-grid">
+        <table class="tx-table">
+            <thead>
+                <tr class="tx-head-row">
+                    <th class="tx-col-check"><input type="checkbox" disabled /></th>
+                    <th>ردیف</th>
+                    <th>شماره سند</th>
+                    <th>تاریخ</th>
+                    <th>نوع سند</th>
+                    <th>شرح</th>
+                    <th>بدهکار</th>
+                    <th>بستانکار</th>
+                    <th>مانده اثر</th>
+                    <th>عنوان اثر</th>
+                </tr>
+                <tr class="tx-filter-row">
+                    <th class="tx-col-check"></th>
+                    <th><i class="bi bi-funnel"></i></th>
+                    <th><i class="bi bi-funnel"></i></th>
+                    <th><i class="bi bi-calendar3"></i></th>
+                    <th><i class="bi bi-funnel"></i></th>
+                    <th><input type="text" id="fltDesc" class="tx-filter-input" /></th>
+                    <th><i class="bi bi-funnel"></i></th>
+                    <th><i class="bi bi-funnel"></i></th>
+                    <th><i class="bi bi-funnel"></i></th>
+                    <th><i class="bi bi-funnel"></i></th>
+                </tr>
+            </thead>
+            <tbody id="txBody">
+                <tr class="tx-loading">
+                    <td colspan="10">در حال بارگذاری...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Bottom toolbar -->
+    <div class="tx-statusbar">
+        <div class="tx-statusbar-right">
+            <button type="button" id="btnCols" class="tx-sbtn" title="ستون‌ها"><i class="bi bi-layout-three-columns"></i></button>
+            <button type="button" id="btnPrint2" class="tx-sbtn" title="چاپ"><i class="bi bi-printer"></i></button>
+            <span class="tx-slabel">سندیتو</span>
+            <button type="button" id="btnExcel" class="tx-sbtn" title="خروجی اکسل"><i class="bi bi-file-earmark-excel"></i></button>
+        </div>
+        <div class="tx-statusbar-left">
+            <span class="tx-pager-label">موارد تا ۵۰</span>
+            <span class="tx-pager-nav"><i class="bi bi-chevron-double-right"></i> <i class="bi bi-chevron-right"></i> <i class="bi bi-chevron-left"></i> <i class="bi bi-chevron-double-left"></i></span>
+            <span class="tx-pager-page">صفحه‌ها <b id="pgCount">۰</b></span>
+        </div>
+    </div>
+
+    <!-- Bottom totals form -->
+    <div class="tx-totals-form">
+        <div class="tx-tfield">
+            <span>بدهکار کل:</span>
+            <input type="text" id="fDebit" class="tx-tinput" readonly />
+        </div>
+        <div class="tx-tfield">
+            <span>بستانکار کل:</span>
+            <input type="text" id="fCredit" class="tx-tinput" readonly />
+        </div>
+        <div class="tx-tfield">
+            <span>مانده:</span>
+            <input type="text" id="fBalance" class="tx-tinput" readonly />
+        </div>
+    </div>
+</div>
+
+<script src="~/js/financial/account-review-transactions.js" asp-append-version="true"></script>

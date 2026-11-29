@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="~/css/accounting-grid.css" />
+<link rel="stylesheet" href="~/css/accounting-grid.css?v=2" />
 
 <div class="rk-erp-window">
     <!-- نوار عنوان -->
@@ -7,105 +7,151 @@
             <span class="rk-collapse-btn">▼</span>
             <span>لیست اسناد حسابداری</span>
         </div>
-        <div>
-            <button type="button" class="rk-btn rk-btn-text" id="btnColumnsDropdown" title="مدیریت ستون‌ها">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
-                <span>ستون‌ها</span>
-            </button>
-        </div>
+        <button type="button" class="rk-header-btn" id="btnHeaderSearch" title="جستجو">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg>
+        </button>
     </div>
 
-    <!-- راهنمای گروه‌بندی -->
-    <div class="rk-group-drag-panel">
-        جهت گروه‌بندی، عنوان ستون مورد نظر را به این قسمت بکشید
-    </div>
-
-    <!-- نوار ابزار -->
+    <!-- نوار ابزار + پنل گروه‌بندی -->
     <div class="rk-toolbar-container">
         <div class="rk-toolbar-actions">
-            <button type="button" class="rk-btn rk-btn-success" id="btnNewVoucher" title="سند جدید">
-                <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 1h7l4 4v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1z" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/><path d="M10 1v4h4" fill="#cbd5e1" stroke="#64748b" stroke-width="1"/><circle cx="12" cy="12" r="3.5" fill="#16a34a"/><path d="M12 10.5v3M10.5 12h3" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg>
-                <span>سند جدید</span>
+            <button type="button" class="rk-btn" id="btnNewVoucher" title="سند جدید">
+                <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 1h7l4 4v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1z" fill="#fff" stroke="#555" stroke-width="1"/><path d="M10 1v4h4" fill="#e5e5e5" stroke="#555" stroke-width="1"/><circle cx="12" cy="12" r="3.5" fill="#2e8b3d"/><path d="M12 10.3v3.4M10.3 12h3.4" stroke="#fff" stroke-width="1.3"/></svg>
             </button>
-
-            <button type="button" class="rk-btn rk-disabled" id="btnEditVoucher" title="ویرایش" disabled>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            </button>
-
-            <button type="button" class="rk-btn rk-disabled" id="btnDeleteVoucher" title="حذف" disabled>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-            </button>
-
-            <span class="rk-toolbar-divider"></span>
-
-            <button type="button" class="rk-btn" id="btnClearFilters" title="پاک‌کردن فیلترها">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/><line x1="1" y1="1" x2="23" y2="23" stroke="#ef4444" stroke-width="2"/></svg>
-                <span>پاک کردن فیلتر</span>
-            </button>
-
-            <span class="rk-toolbar-divider"></span>
-
-            <button type="button" class="rk-btn" id="btnExportExcel" title="خروجی به اکسل">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="17"/><line x1="16" y1="13" x2="8" y2="17"/></svg>
-            </button>
-
             <button type="button" class="rk-btn" id="btnPrint" title="چاپ">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
             </button>
+            <button type="button" class="rk-btn" id="btnExportExcel" title="خروجی به اکسل">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1e7b34" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13l8 5M16 13l-8 5"/></svg>
+            </button>
+            <div class="rk-btn-wrap">
+                <button type="button" class="rk-btn rk-btn-caret" id="btnMoreTools" title="ابزارهای بیشتر" aria-haspopup="true" aria-expanded="false">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+                    <span class="rk-caret">▾</span>
+                </button>
+                <div class="rk-menu" id="menuMoreTools" hidden>
+                    <button type="button" class="rk-menu-item" data-tool="refresh">بارگذاری مجدد</button>
+                    <button type="button" class="rk-menu-item" data-tool="toggleFilter">نمایش/مخفی کردن فیلترها</button>
+                    <button type="button" class="rk-menu-item" data-tool="clearFilter">حذف فیلترها</button>
+                    <div class="rk-menu-sep"></div>
+                    <button type="button" class="rk-menu-item" data-tool="print">چاپ فهرست</button>
+                    <button type="button" class="rk-menu-item" data-tool="excel">خروجی اکسل</button>
+                    <button type="button" class="rk-menu-item" data-tool="csv">خروجی CSV</button>
+                </div>
+            </div>
+            <span class="rk-toolbar-divider"></span>
+            <button type="button" class="rk-btn" id="btnToggleFilter" title="فیلتر">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
+            </button>
+            <button type="button" class="rk-btn" id="btnClearFilters" title="نمایش بدون فیلتر">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 5h18l-7 8v6l-4 2v-8z"/><line x1="2" y1="22" x2="22" y2="2" stroke="#c0392b" stroke-width="2"/></svg>
+            </button>
+            <button type="button" class="rk-btn" id="btnReminder" title="یادآوری">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b7791f" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+            </button>
+            <div class="rk-btn-wrap">
+                <button type="button" class="rk-btn rk-btn-caret" id="btnApproveMenu" title="تأیید" aria-haspopup="true" aria-expanded="false">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2e8b3d" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span class="rk-caret">▾</span>
+                </button>
+                <div class="rk-menu" id="menuApprove" hidden>
+                    <button type="button" class="rk-menu-item" data-approve="review">بررسی سند</button>
+                    <button type="button" class="rk-menu-item" data-approve="approve">تأیید سند</button>
+                    <button type="button" class="rk-menu-item" data-approve="post">ثبت قطعی سند</button>
+                </div>
+            </div>
+            <div class="rk-btn-wrap">
+                <button type="button" class="rk-btn" id="btnAttachments" title="پیوست" aria-haspopup="true" aria-expanded="false">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21.4 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                </button>
+                <div class="rk-attach-panel" id="attachPanel" hidden>
+                    <h4 id="attachPanelTitle">پیوست‌های سند</h4>
+                    <ul class="rk-attach-list" id="attachList"></ul>
+                    <div class="rk-attach-actions">
+                        <input type="file" id="attachFileInput" class="rk-page-size" style="flex:1; height:auto; padding:2px;" />
+                        <button type="button" class="rk-page-nav-btn" id="btnUploadAttachment" style="font-size:11px; padding:0 10px;">افزودن پیوست</button>
+                    </div>
+                    <div class="rk-attach-hint" id="attachHint" hidden></div>
+                </div>
+            </div>
+            <button type="button" class="rk-btn" title="کپی سند">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <div class="rk-btn-wrap">
+                <button type="button" class="rk-btn" id="btnColumnsDropdown" title="ستون‌ها" aria-haspopup="true" aria-expanded="false">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+                </button>
+                <div class="rk-menu" id="menuColumns" hidden></div>
+            </div>
+            <button type="button" class="rk-btn rk-disabled" id="btnEditVoucher" title="ویرایش" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            </button>
+            <button type="button" class="rk-btn rk-disabled" id="btnDeleteVoucher" title="حذف" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+        </div>
+        <div class="rk-group-drag-panel" id="rkGroupPanel">
+            جهت گروه‌بندی ستون مورد نظر را در این قسمت بندازید
         </div>
     </div>
 
     <!-- جدول -->
-    <div class="rk-grid-scroll">
+    <div class="rk-grid-scroll" id="rkGridScroll">
         <table class="rk-table" id="voucherTable">
             <thead>
                 <tr class="rk-header-row">
-                    <th style="width:85px;">شماره سند</th>
-                    <th style="width:90px;">تاریخ</th>
-                    <th style="width:80px;">وضعیت</th>
-                    <th style="width:100px;">نوع سند</th>
-                    <th style="min-width:200px;">شرح</th>
-                    <th style="width:80px;">شماره عطف</th>
-                    <th style="width:80px;">شماره روزانه</th>
-                    <th style="width:130px;">مبلغ سند</th>
-                    <th style="width:110px;">صادرکننده</th>
-                    <th style="width:110px;">آخرین تغییر</th>
-                    <th style="width:110px;">بررسی‌کننده</th>
+                    <th style="width:82px;">شماره سند</th>
+                    <th style="width:94px;">تاریخ</th>
+                    <th style="width:66px;">وضعیت</th>
+                    <th style="width:70px;">نوع سند</th>
+                    <th style="min-width:220px;">شرح</th>
+                    <th style="width:84px;">شماره روزنامه</th>
+                    <th style="width:84px;">شماره عطف</th>
+                    <th style="width:110px;">مبلغ سند</th>
+                    <th style="width:84px;">صادر کننده</th>
+                    <th style="width:84px;">آخرین تغییر دهنده</th>
+                    <th style="width:84px;">آخرین بررسی کننده</th>
                 </tr>
                 <tr class="rk-filter-row">
-                    <th><div class="rk-f-cell"><input type="text" data-filter="voucherNo" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="fromDate" placeholder="از تاریخ" style="width:48%;" /><input type="text" data-filter="toDate" placeholder="تا تاریخ" style="width:48%;margin-right:4%;" /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="status" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="voucherType" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="description" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="referenceNo" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="dailyNo" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="amount" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="createdBy" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="modifiedBy" placeholder="..." /></div></th>
-                    <th><div class="rk-f-cell"><input type="text" data-filter="checkedBy" placeholder="..." /></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="voucherNo" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="fromDate" placeholder="__/__/____" /><span class="rk-f-arrow rk-f-arrow-calendar"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="status" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="voucherType" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="description" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="dailyNo" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="referenceNo" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="amount" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="createdBy" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="modifiedBy" /><span class="rk-f-arrow"></span></div></th>
+                    <th><div class="rk-f-cell"><input type="text" data-filter="checkedBy" /><span class="rk-f-arrow"></span></div></th>
                 </tr>
             </thead>
             <tbody id="voucherTableBody"></tbody>
+            <tfoot>
+                <tr class="rk-pager-row">
+                    <td colspan="11">
+                        <div class="rk-bottom-status-bar">
+                            <span class="rk-record-count" id="vTotalInfo">0 مورد</span>
+                            <div class="rk-pager-controls">
+                                <button type="button" class="rk-page-nav-btn" id="btnPrevPage" title="صفحه قبل">‹</button>
+                                <button type="button" class="rk-page-nav-btn" id="btnNextPage" title="صفحه بعد">›</button>
+                                <select class="rk-page-size" id="vPageSize" title="تعداد در صفحه">
+                                    <option value="25">25</option>
+                                    <option value="50" selected>50</option>
+                                    <option value="100">100</option>
+                                </select>
+                                <span class="rk-page-label" id="vCurrentPage"></span>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+            </tfoot>
         </table>
-    </div>
-
-    <!-- نوار پایین -->
-    <div class="rk-bottom-status-bar">
-        <div class="rk-bottom-tools">
-            <span class="rk-record-count" id="vTotalInfo">۰ مورد</span>
-        </div>
-        <div class="rk-pager-controls">
-            <button type="button" class="rk-page-nav-btn" id="btnFirstPage" title="صفحه اول">«</button>
-            <button type="button" class="rk-page-nav-btn" id="btnPrevPage" title="قبلی">‹</button>
-            <span class="rk-page-label" id="vCurrentPage">صفحه ۱</span>
-            <button type="button" class="rk-page-nav-btn" id="btnNextPage" title="بعدی">›</button>
-            <button type="button" class="rk-page-nav-btn" id="btnLastPage" title="صفحه آخر">»</button>
-        </div>
     </div>
 </div>
 
-<script src="~/js/accounting-voucher-grid.js"></script>
+@Html.AntiForgeryToken()
+<script src="~/js/accounting-voucher-grid.js?v=2"></script>
 <script>
     if (window.VoucherGrid) { window.VoucherGrid.init(); }
 </script>

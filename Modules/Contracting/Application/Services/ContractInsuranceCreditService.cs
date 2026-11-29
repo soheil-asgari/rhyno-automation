@@ -119,11 +119,12 @@ public class ContractInsuranceCreditService : IContractInsuranceCreditService
             await _alertEvaluatorService.EvaluateContractAlertsAsync(dto.ConstructionContractId, forceResend: false, cancellationToken);
         }
 
+        // نگاشت به DTO تخت جهت جلوگیری از خطای Object Cycle در سریال‌سازی JSON
         return new InsuranceEntryOperationResultDto
         {
             Success = true,
             Message = "ردیف لیست ماهانه بیمه با موفقیت در سیستم ثبت گردید.",
-            Entry = entry,
+            Entry = InsuranceEntryDto.FromEntity(entry, validation.WillExceedCeiling),
             ValidationResult = validation,
             RequiresAcknowledgment = false
         };

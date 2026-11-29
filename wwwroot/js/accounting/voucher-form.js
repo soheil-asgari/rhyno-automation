@@ -123,9 +123,9 @@
                 totalsEls.status.textContent = totals.isBalanced ? 'تراز است' : 'تراز نیست';
             }
             if (totalsEls.saveBtn) {
-                var canSave = totals.isBalanced && !state.saving;
-                totalsEls.saveBtn.classList.toggle('is-disabled', !canSave);
-                totalsEls.saveBtn.setAttribute('aria-disabled', canSave ? 'false' : 'true');
+                // Stay clickable while unbalanced so the click explains what is wrong.
+                totalsEls.saveBtn.classList.toggle('is-disabled', !!state.saving);
+                totalsEls.saveBtn.setAttribute('aria-disabled', state.saving ? 'true' : 'false');
             }
         }
 
@@ -284,10 +284,137 @@
             toast('فرم بازنشانی شد.', 'info');
         }
 
+        // ── Formal print form ───────────────────────────────────────
+        var ONES = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
+        var TEENS = ['ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده', 'هفده', 'هجده', 'نوزده'];
+        var TENS = ['', '', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
+        var HUNDREDS = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
+        var SCALES = ['', ' هزار', ' میلیون', ' میلیارد'];
+
+        function threeDigitsToWords(n) {
+            var parts = [];
+            var h = Math.floor(n / 100), rest = n % 100;
+            if (h) parts.push(HUNDREDS[h]);
+            if (rest >= 10 && rest < 20) parts.push(TEENS[rest - 10]);
+            else {
+                var t = Math.floor(rest / 10), o = rest % 10;
+                if (t) parts.push(TENS[t]);
+                if (o) parts.push(ONES[o]);
+            }
+            return parts.join(' و ');
+        }
+
+        function amountToWords(value) {
+            var n = Math.floor(Math.abs(Utils.parseAmount(value) || 0));
+            if (!n) return 'صفر';
+            var groups = [];
+            while (n > 0) { groups.push(n % 1000); n = Math.floor(n / 1000); }
+            var words = [];
+            for (var i = groups.length - 1; i >= 0; i--) {
+                if (groups[i]) words.push(threeDigitsToWords(groups[i]) + SCALES[i]);
+            }
+            return words.join(' و ') + ' ریال';
+        }
+
+        function printVoucher() {
+            var state = store.getState();
+            var doc = state.document;
+            var totals = Utils.computeTotals(state.lines);
+            var journalName = '';
+            (state.journalTypes || []).forEach(function (t) {
+                if (String(t.id) === String(doc.journalTypeId)) journalName = t.name;
+            });
+            var rows = state.lines.filter(function (l) {
+                return Utils.parseAmount(l.debit) || Utils.parseAmount(l.credit) || l.accountCode;
+            });
+            if (!rows.length) { toast('سندی برای چاپ وجود ندارد.', 'danger'); return; }
+
+            var esc = Utils.escapeHtml;
+            var rowHtml = rows.map(function (l, i) {
+                var account = (l.accountCode ? l.accountCode + ' - ' + l.accountName : '') +
+                    (l.floatingCode ? ' / ' + l.floatingCode + ' ' + (l.floatingName || '') : '');
+                return '<tr>' +
+                    '<td class="c">' + Utils.toPersianDigits(i + 1) + '</td>' +
+                    '<td>' + esc(l.generalCode ? l.generalCode + ' - ' + l.generalName : '') + '</td>' +
+                    '<td>' + esc(account) + '</td>' +
+                    '<td>' + esc(l.description || '') + '</td>' +
+                    '<td class="n">' + (l.debit ? esc(l.debit) : '') + '</td>' +
+                    '<td class="n">' + (l.credit ? esc(l.credit) : '') + '</td>' +
+                    '</tr>';
+            }).join('');
+
+            var html = '<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8">' +
+                '<title>چاپ سند حسابداری</title><style>' +
+                '@page { size: A4; margin: 12mm 10mm; }' +
+                '* { box-sizing: border-box; }' +
+                'body { font-family: "Vazirmatn", Tahoma, "Segoe UI", sans-serif; color: #111; margin: 0; font-size: 11.5px; }' +
+                '.sheet { border: 2px solid #1a1a1a; border-radius: 4px; padding: 14px 16px; }' +
+                '.phead { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1a1a1a; padding-bottom: 8px; }' +
+                '.phead .title { font-size: 17px; font-weight: 800; letter-spacing: 1px; }' +
+                '.phead .brand { font-size: 11px; color: #444; }' +
+                '.meta { width: 100%; border-collapse: collapse; margin-top: 10px; }' +
+                '.meta td, .meta th { border: 1px solid #333; padding: 4px 8px; font-size: 11.5px; }' +
+                '.meta th { background: #eef1f5; width: 110px; font-weight: 700; white-space: nowrap; }' +
+                '.lines { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }' +
+                '.lines th, .lines td { border: 1px solid #333; padding: 4px 6px; text-align: right; vertical-align: top; word-wrap: break-word; }' +
+                '.lines th { background: #e8ecf2; font-weight: 700; font-size: 11px; }' +
+                '.lines .c { text-align: center; width: 32px; }' +
+                '.lines .n { text-align: left; direction: ltr; white-space: nowrap; width: 100px; font-variant-numeric: tabular-nums; }' +
+                '.lines tfoot td { background: #f3f5f8; font-weight: 800; }' +
+                '.words { border: 1px solid #333; border-top: none; padding: 5px 8px; font-size: 11px; }' +
+                '.words b { font-weight: 700; }' +
+                '.signs { display: flex; margin-top: 22px; gap: 10px; }' +
+                '.signs > div { flex: 1; border: 1px solid #333; border-radius: 3px; text-align: center; padding-bottom: 42px; }' +
+                '.signs h4 { margin: 6px 0 0; font-size: 11.5px; font-weight: 700; background: #eef1f5; border-bottom: 1px solid #333; padding: 4px; }' +
+                '.signs .cap { font-size: 9.5px; color: #555; margin-top: 4px; }' +
+                '.foot { margin-top: 10px; font-size: 9.5px; color: #555; display: flex; justify-content: space-between; }' +
+                '</style></head><body>' +
+                '<div class="sheet">' +
+                '<div class="phead">' +
+                '<div class="brand">سامانه مالی و حسابداری ریـــنو</div>' +
+                '<div class="title">سند حسابداری</div>' +
+                '<div class="brand">' + esc(journalName || 'سند') + '</div>' +
+                '</div>' +
+                '<table class="meta"><tbody>' +
+                '<tr><th>شماره سند</th><td>' + Utils.toPersianDigits(doc.documentNo || '—') + '</td>' +
+                '<th>شماره روزنامه</th><td>' + Utils.toPersianDigits(doc.dailyNo || '—') + '</td>' +
+                '<th>تاریخ سند</th><td>' + Utils.toPersianDigits(doc.voucherDate || '—') + '</td></tr>' +
+                '<tr><th>نوع سند</th><td>' + esc(journalName || '—') + '</td>' +
+                '<th>تنظیم‌کننده</th><td>' + esc(doc.issuer || '—') + '</td>' +
+                '<th>پیوست</th><td>' + esc(doc.referenceNo || 'ندارد') + '</td></tr>' +
+                '</tbody></table>' +
+                '<table class="lines"><thead><tr>' +
+                '<th class="c">ردیف</th><th>گروه / کل</th><th>معین / تفصیلی</th><th>شرح آرتیکل</th><th class="n">بدهکار</th><th class="n">بستانکار</th>' +
+                '</tr></thead><tbody>' + rowHtml + '</tbody>' +
+                '<tfoot><tr>' +
+                '<td class="c">جمع</td><td colspan="3"></td>' +
+                '<td class="n">' + (Utils.formatAmount(totals.debit) || '0') + '</td>' +
+                '<td class="n">' + (Utils.formatAmount(totals.credit) || '0') + '</td>' +
+                '</tr></tfoot></table>' +
+                '<div class="words">مبلغ به حروف: <b>' + esc(amountToWords(totals.debit)) + '</b>' +
+                (totals.isBalanced ? '' : ' — <span style="color:#b00;font-weight:700">سند تراز نیست</span>') + '</div>' +
+                '<div class="signs">' +
+                '<div><h4>تنظیم‌کننده</h4><div class="cap">نام و امضا</div></div>' +
+                '<div><h4>بررسی‌کننده</h4><div class="cap">نام و امضا</div></div>' +
+                '<div><h4>تأییدکننده</h4><div class="cap">نام و امضا</div></div>' +
+                '</div>' +
+                '<div class="foot"><span>تاریخ چاپ: ' + Utils.toPersianDigits(Utils.todayJalali()) + '</span>' +
+                '<span>تهیه‌شده توسط سامانه ریـنو</span></div>' +
+                '</div></body></html>';
+
+            var w = root.open('', '_blank');
+            if (!w) { toast('پنجره چاپ مسدود شده است.', 'danger'); return; }
+            w.document.write(html);
+            w.document.close();
+            w.focus();
+            w.addEventListener('load', function () { w.print(); });
+            setTimeout(function () { try { w.print(); } catch (e) { /* already printing */ } }, 350);
+        }
+
         bindAction('save', function () { save(false); });
         bindAction('saveAndNew', function () { save(true); });
         bindAction('reset', resetForm);
-        bindAction('print', function () { root.print(); });
+        bindAction('print', printVoucher);
         bindAction('addRow', function () { if (grid) grid.addRow(); });
         bindAction('deleteRow', function () { if (grid) grid.deleteRows(); });
         bindAction('moveUp', function () { if (grid) grid.moveUp(); });
@@ -416,9 +543,14 @@
         renderTotals(store.getState());
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
+    // On shell pages the static copy is replaced by an iframe tab; bind only
+    // when we are that iframe (or a plain full-page render / print view).
+    var isShellHost = window.top === window.self && !!document.getElementById('rhynoWorkspace');
+    if (!isShellHost) {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
     }
 })(typeof window !== 'undefined' ? window : globalThis);

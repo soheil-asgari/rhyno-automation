@@ -31,6 +31,22 @@ public class AccountReviewController : Controller
         return View("~/Views/Financial/AccountReview.cshtml");
     }
 
+    [HttpGet("/AccountReview/TransactionsPage")]
+    [PermissionAuthorize("Finance.View")]
+    public IActionResult TransactionsPage(
+        int level,
+        string code,
+        string? name,
+        int fromFiscalYear,
+        int toFiscalYear,
+        string? voucherTypes)
+    {
+        ViewBag.Level = level;
+        ViewBag.Code = code;
+        ViewBag.Name = name;
+        return View("AccountReviewTransactions");
+    }
+
     [HttpGet]
     [PermissionAuthorize("Finance.View")]
     public async Task<IActionResult> Transactions(

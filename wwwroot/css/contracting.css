@@ -3,6 +3,55 @@
    Pure CSS, RTL Persian First, High-Contrast Buttons, Glassmorphic & Dark Mode
    ========================================================================== */
 
+/* 0. Local Vazirmatn Font Faces (served from wwwroot/lib/vazirmatn/fonts) */
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('/lib/vazirmatn/fonts/webfonts/Vazirmatn-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('/lib/vazirmatn/fonts/webfonts/Vazirmatn-Medium.woff2') format('woff2');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('/lib/vazirmatn/fonts/webfonts/Vazirmatn-SemiBold.woff2') format('woff2');
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('/lib/vazirmatn/fonts/webfonts/Vazirmatn-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('/lib/vazirmatn/fonts/webfonts/Vazirmatn-ExtraBold.woff2') format('woff2');
+    font-weight: 800;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('/lib/vazirmatn/fonts/webfonts/Vazirmatn-Black.woff2') format('woff2');
+    font-weight: 900;
+    font-style: normal;
+    font-display: swap;
+}
+
 /* 1. Page Container & Reset */
 .cnt-page {
     width: 100%;
@@ -11,12 +60,124 @@
     margin-right: auto;
     padding: 1.25rem 1.5rem;
     box-sizing: border-box;
-    font-family: inherit;
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    font-variant-numeric: tabular-nums;
     direction: rtl;
+}
+
+/* Enforce Vazirmatn across every Contracting element (KPIs, tables, buttons,
+   modals, badges). Bootstrap Icons keep their own family via !important. */
+.cnt-page,
+.cnt-page *:not(.bi):not([class*="bi-"]) {
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Numbers stay tabular & legible — never fall back to a generic monospace
+   that breaks Persian digits. */
+.cnt-page .font-mono,
+.cnt-page .tabular-nums {
+    font-family: 'Vazirmatn', Tahoma, sans-serif !important;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+}
+
+/* Print dossier lives outside .cnt-page — enforce the same font & utilities. */
+#printExecutiveSummary,
+#printExecutiveSummary *:not(.bi):not([class*="bi-"]) {
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+#printExecutiveSummary .text-black { color: #000; }
+#printExecutiveSummary .border-slate-900 { border-color: #0f172a; }
+#printExecutiveSummary .mt-0\.5 { margin-top: 0.125rem; }
+#printExecutiveSummary .w-1\/4 { width: 25%; }
+#printExecutiveSummary .font-mono {
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    font-variant-numeric: tabular-nums;
 }
 
 .cnt-page * {
     box-sizing: border-box;
+}
+
+/* ==========================================================================
+   1b. Tailwind utility fallbacks
+   The bundled tailwind.css is a pre-built subset and does not contain every
+   utility used by the Contracting views. These scoped definitions guarantee
+   the cockpit layout stays crisp (no squeezed numbers, no clipped dossier).
+   ========================================================================== */
+
+/* ── Word wrapping & overflow safety ── */
+.cnt-page .break-words { overflow-wrap: break-word; word-break: break-word; }
+.cnt-page .break-all { word-break: break-all; }
+.cnt-page .text-justify { text-align: justify; }
+.cnt-page .text-black { color: #000; }
+.cnt-page .text-blue-800 { color: #1e40af; }
+.cnt-page .text-teal-900 { color: #134e4a; }
+.cnt-page .cursor-help { cursor: help; }
+.cnt-page .min-w-\[640px\] { min-width: 640px; }
+.cnt-page .min-w-\[720px\] { min-width: 720px; }
+.cnt-page .min-w-\[860px\] { min-width: 860px; }
+
+/* ── Spacing fallbacks ── */
+.cnt-page .pb-8 { padding-bottom: 2rem; }
+.cnt-page .pt-10 { padding-top: 2.5rem; }
+.cnt-page .pt-1 { padding-top: 0.25rem; }
+.cnt-page .pr-2 { padding-right: 0.5rem; }
+.cnt-page .p-1\.5 { padding: 0.375rem; }
+.cnt-page .px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
+.cnt-page .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+.cnt-page .mt-0\.5 { margin-top: 0.125rem; }
+.cnt-page .mb-0\.5 { margin-bottom: 0.125rem; }
+.cnt-page .gap-1\.5 { gap: 0.375rem; }
+.cnt-page .gap-x-6 { column-gap: 1.5rem; }
+.cnt-page .space-y-1\.5 > * + * { margin-top: 0.375rem; }
+
+/* ── Borders & dividers ── */
+.cnt-page .border-blue-100 { border-color: #dbeafe; }
+.cnt-page .border-blue-600 { border-color: #2563eb; }
+.cnt-page .border-rose-300 { border-color: #fda4af; }
+.cnt-page .border-slate-400 { border-color: #94a3b8; }
+.cnt-page .border-slate-900 { border-color: #0f172a; }
+.cnt-page .border-r-4 { border-right-width: 4px; border-right-style: solid; }
+.cnt-page .divide-slate-100 > * + * { border-color: #f1f5f9; }
+.cnt-page .dark\:divide-slate-700\/50 > * + * { border-color: rgba(51, 65, 85, 0.5); }
+
+@media (min-width: 1024px) {
+    .cnt-page .lg\:border-r { border-right-width: 1px; border-right-style: solid; }
+    .cnt-page .lg\:pr-6 { padding-right: 1.5rem; }
+    .cnt-page .lg\:gap-6 { gap: 1.5rem; }
+    .cnt-page .lg\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cnt-page .lg\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cnt-page .lg\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ── Soft tinted backgrounds ── */
+.cnt-page .bg-blue-50\/60 { background-color: rgba(239, 246, 255, 0.6); }
+.cnt-page .bg-emerald-50\/60 { background-color: rgba(236, 253, 245, 0.6); }
+.cnt-page .bg-slate-900\/60 { background-color: rgba(15, 23, 42, 0.6); }
+.cnt-page .dark\:bg-blue-950\/20 { background-color: rgba(23, 37, 84, 0.2); }
+.cnt-page .dark\:bg-emerald-950\/20 { background-color: rgba(2, 44, 34, 0.2); }
+
+/* ── File input button ── */
+.cnt-page .file\:bg-blue-50::file-selector-button { background-color: #eff6ff; }
+.cnt-page .file\:border-0::file-selector-button { border: 0; }
+.cnt-page .file\:font-medium::file-selector-button { font-weight: 500; }
+.cnt-page .file\:mr-0::file-selector-button { margin-right: 0; }
+.cnt-page .file\:px-2\.5::file-selector-button { padding-left: 0.625rem; padding-right: 0.625rem; }
+.cnt-page .file\:py-1::file-selector-button { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.cnt-page .file\:rounded-lg::file-selector-button { border-radius: 0.5rem; }
+.cnt-page .file\:text-blue-700::file-selector-button { color: #1d4ed8; }
+.cnt-page .file\:text-xs::file-selector-button { font-size: 0.75rem; }
+.cnt-page .hover\:file\:bg-blue-100:hover::file-selector-button { background-color: #dbeafe; }
+
+/* ── Export button busy state ── */
+.cnt-btn.is-loading {
+    opacity: 0.75;
+    pointer-events: none;
+    cursor: progress;
 }
 
 /* 2. Grid Layouts */
@@ -286,12 +447,14 @@ html.theme-dark .cnt-input-addon,
     font-size: 0.85rem;
 }
 
-/* Code & Technical Inputs (dir=ltr) */
+/* Code & Technical Inputs (dir=ltr, Vazirmatn + tabular digits) */
 .cnt-input-code,
 .cnt-textarea-code {
     direction: ltr !important;
     text-align: left !important;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+    font-family: 'Vazirmatn', Tahoma, sans-serif !important;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
     font-size: 0.8rem !important;
 }
 
@@ -299,7 +462,8 @@ html.theme-dark .cnt-input-addon,
     display: inline-block;
     direction: ltr !important;
     unicode-bidi: isolate !important;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    font-variant-numeric: tabular-nums;
     font-size: 0.75rem;
     font-weight: 700;
     padding: 0.15rem 0.45rem;
@@ -468,6 +632,28 @@ html.theme-dark .cnt-btn-secondary:hover,
     color: #ffffff !important;
 }
 
+.cnt-btn-slate:active,
+.cnt-btn-slate:focus,
+.cnt-btn-slate:focus-visible {
+    background-color: #0f172a !important;
+    border-color: #1e293b !important;
+    color: #ffffff !important;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(30, 41, 59, 0.25);
+}
+
+.cnt-btn-slate:active *,
+.cnt-btn-slate:focus *,
+.cnt-btn-slate:focus-visible *,
+.cnt-btn-slate:active i,
+.cnt-btn-slate:focus i,
+.cnt-btn-slate:focus-visible i,
+.cnt-btn-slate:active span,
+.cnt-btn-slate:focus span,
+.cnt-btn-slate:focus-visible span {
+    color: #ffffff !important;
+}
+
 html.theme-dark .cnt-btn-slate,
 .dark .cnt-btn-slate {
     background-color: #334155 !important;
@@ -475,8 +661,60 @@ html.theme-dark .cnt-btn-slate,
 }
 
 html.theme-dark .cnt-btn-slate:hover,
-.dark .cnt-btn-slate:hover {
+.dark .cnt-btn-slate:hover,
+html.theme-dark .cnt-btn-slate:active,
+.dark .cnt-btn-slate:active,
+html.theme-dark .cnt-btn-slate:focus,
+.dark .cnt-btn-slate:focus {
     background-color: #475569 !important;
+    color: #ffffff !important;
+}
+
+/* Guarantee crisp white text on every solid cnt-btn in hover/active/focus
+   states so the label & icon never disappear on click. */
+.cnt-btn-primary:active,
+.cnt-btn-primary:focus,
+.cnt-btn-primary:focus-visible,
+.cnt-btn-success:active,
+.cnt-btn-success:focus,
+.cnt-btn-success:focus-visible,
+.cnt-btn-amber:active,
+.cnt-btn-amber:focus,
+.cnt-btn-amber:focus-visible,
+.cnt-btn-danger:active,
+.cnt-btn-danger:focus,
+.cnt-btn-danger:focus-visible {
+    color: #ffffff !important;
+    outline: none;
+}
+
+.cnt-btn-primary:active *,
+.cnt-btn-primary:focus *,
+.cnt-btn-primary:focus-visible *,
+.cnt-btn-success:active *,
+.cnt-btn-success:focus *,
+.cnt-btn-success:focus-visible *,
+.cnt-btn-amber:active *,
+.cnt-btn-amber:focus *,
+.cnt-btn-amber:focus-visible *,
+.cnt-btn-danger:active *,
+.cnt-btn-danger:focus *,
+.cnt-btn-danger:focus-visible * {
+    color: #ffffff !important;
+}
+
+/* Loading/active JS state for the filter submit button. */
+.cnt-btn.is-active,
+.cnt-btn.is-loading {
+    opacity: 0.9;
+    cursor: progress;
+}
+
+.cnt-btn.is-active,
+.cnt-btn.is-active *,
+.cnt-btn.is-loading,
+.cnt-btn.is-loading * {
+    color: #ffffff !important;
 }
 
 /* 8. Table System */

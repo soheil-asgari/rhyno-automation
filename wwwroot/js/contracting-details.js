@@ -82,15 +82,18 @@
         var tabButtons = document.querySelectorAll('#cockpitTabs .tab-btn');
         var panes = document.querySelectorAll('#tabsContent .tab-pane');
 
+        var ACTIVE_CLASSES = ['font-bold', 'text-blue-600', 'dark:text-blue-400', 'bg-blue-50', 'dark:bg-blue-900/30', 'border-blue-200', 'dark:border-blue-800'];
+        var INACTIVE_CLASSES = ['text-slate-500', 'dark:text-slate-400', 'bg-white', 'dark:bg-slate-800', 'border-slate-200', 'dark:border-slate-700'];
+
         function activateTab(targetId) {
             tabButtons.forEach(function (btn) {
                 var btnTarget = btn.getAttribute('data-target');
                 if (btnTarget === targetId) {
-                    btn.classList.add('font-bold', 'text-blue-600', 'dark:text-blue-400', 'border-blue-600', 'dark:border-blue-400');
-                    btn.classList.remove('text-slate-500', 'dark:text-slate-400', 'border-transparent');
+                    btn.classList.remove.apply(btn.classList, INACTIVE_CLASSES);
+                    btn.classList.add.apply(btn.classList, ACTIVE_CLASSES);
                 } else {
-                    btn.classList.remove('font-bold', 'text-blue-600', 'dark:text-blue-400', 'border-blue-600', 'dark:border-blue-400');
-                    btn.classList.add('text-slate-500', 'dark:text-slate-400', 'border-transparent');
+                    btn.classList.remove.apply(btn.classList, ACTIVE_CLASSES);
+                    btn.classList.add.apply(btn.classList, INACTIVE_CLASSES);
                 }
             });
 
@@ -167,7 +170,7 @@
                         proposedAmount: num
                     })
                 })
-                    .then(function (res) { return res.json(); })
+                    .then(readJsonSafely)
                     .then(function (res) {
                         if (!res || !res.success || !res.data) return;
                         var preview = res.data;
@@ -199,6 +202,186 @@
         });
     }
 
+    // ── Robust fetch → JSON (never throws "Failed to fetch" on HTML/validation) ──
+    function readJsonSafely(res) {
+        var contentType = (res.headers.get('Content-Type') || '').toLowerCase();
+
+        if (contentType.indexOf('application/json') >= 0) {
+            return res.json().catch(function () {
+                return { success: false, message: 'پاسخ سرور قابل خواندن نبود.' };
+            });
+        }
+
+        // Non-JSON response (HTML error page, 419 anti-forgery, 500 page...)
+        return res.text().then(function (text) {
+            var message = res.ok
+                ? 'پاسخ سرور JSON نبود.'
+                : 'خطای سرور (کد ' + res.status + '). لطفاً دوباره تلاش کنید.';
+            if (res.status === 400 || res.status === 419 || res.status === 403) {
+                message = 'نشست شما منقضی شده یا درخواست نامعتبر است. صفحه را دوباره بارگذاری کنید.';
+            }
+            if (text && text.length < 300 && text.indexOf('<') < 0) {
+                message = text;
+            }
+            return { success: false, message: message };
+        });
+    }
+
+    function postFormJson(url, formData, token) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'RequestVerificationToken': token },
+            body: formData
+        })
+            .then(readJsonSafely)
+            .catch(function (err) {
+                console.error('[postFormJson]', url, err);
+                return { success: false, message: 'خطای شبکه یا قطع ارتباط با سرور.' };
+            });
+    }
+
+    function faDigits(value) {
+        return String(value == null ? '' : value).replace(/[0-9]/g, function (d) {
+            return String.fromCharCode(d.charCodeAt(0) + 1728);
+        });
+    }
+
+    function setText(id, text) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = text;
+    }
+
+    // ── Immediate KPI / Credit Bar / Table Refresh After Save ───────
+    function refreshInsuranceUi(payload) {
+        if (!payload) return;
+
+        var summary = payload.creditSummary;
+        var health = payload.health || (summary ? {
+            status: summary.healthStatus,
+            title: summary.healthStatusTitle,
+            usagePercent: summary.rialUsagePercent,
+            isOverrun: summary.isOverrun,
+            overrunAmount: summary.overrunAmount,
+            totalCeiling: summary.totalInsuranceCeiling,
+            totalUsed: summary.totalUsedInsurance,
+            remainingCredit: summary.remainingRialCredit
+        } : null);
+
+        if (health) {
+            var usage = Number(health.usagePercent || 0);
+            var capped = Math.min(100, Math.max(0, usage));
+
+            setText('creditUsagePercent', faDigits(usage.toFixed(1)) + '٪');
+            setText('creditUsedAmount', faDigits(formatRial(health.totalUsed)));
+            setText('creditRemainingAmount', faDigits(formatRial(health.remainingCredit)));
+            setText('creditLimitAmount', faDigits(formatRial(health.totalCeiling)));
+
+            setText('tabCreditLimit', formatRial(health.totalCeiling));
+            setText('tabCreditUsed', formatRial(health.totalUsed));
+            setText('tabCreditRemaining', formatRial(health.remainingCredit));
+
+            var bar = document.getElementById('creditUsageBar');
+            if (bar) {
+                bar.style.width = capped + '%';
+                bar.classList.remove('bg-emerald-500', 'bg-amber-500', 'bg-rose-500', 'bg-purple-600');
+                var statusKey = String(health.status || '').toLowerCase();
+                var barClass = 'bg-emerald-500';
+                if (health.isOverrun || statusKey === 'overrun' || statusKey === '4') {
+                    barClass = 'bg-purple-600';
+                } else if (statusKey === 'critical' || statusKey === '3') {
+                    barClass = 'bg-rose-500';
+                } else if (statusKey === 'warning' || statusKey === '2') {
+                    barClass = 'bg-amber-500';
+                }
+                bar.classList.add(barClass);
+            }
+
+            var badge = document.getElementById('creditHealthBadge');
+            if (badge) {
+                badge.classList.remove('bg-emerald-100', 'text-emerald-800', 'bg-amber-100', 'text-amber-800',
+                    'bg-rose-100', 'text-rose-800', 'bg-purple-100', 'text-purple-800',
+                    'dark:bg-emerald-900/30', 'dark:text-emerald-300', 'dark:bg-amber-900/30', 'dark:text-amber-300',
+                    'dark:bg-rose-900/30', 'dark:text-rose-300', 'dark:bg-purple-900/30', 'dark:text-purple-300');
+                var statusKey2 = String(health.status || '').toLowerCase();
+                if (health.isOverrun || statusKey2 === 'overrun' || statusKey2 === '4') {
+                    badge.classList.add('bg-purple-100', 'text-purple-800', 'dark:bg-purple-900/30', 'dark:text-purple-300');
+                } else if (statusKey2 === 'critical' || statusKey2 === '3') {
+                    badge.classList.add('bg-rose-100', 'text-rose-800', 'dark:bg-rose-900/30', 'dark:text-rose-300');
+                } else if (statusKey2 === 'warning' || statusKey2 === '2') {
+                    badge.classList.add('bg-amber-100', 'text-amber-800', 'dark:bg-amber-900/30', 'dark:text-amber-300');
+                } else {
+                    badge.classList.add('bg-emerald-100', 'text-emerald-800', 'dark:bg-emerald-900/30', 'dark:text-emerald-300');
+                }
+                badge.textContent = health.title || 'وضعیت مطلوب';
+            }
+        }
+
+        // Append / update the ledger row immediately (no reload needed)
+        var entry = payload.data;
+        if (entry && entry.id) {
+            var tbody = document.getElementById('insuranceEntriesBody');
+            if (tbody) {
+                var emptyRow = document.getElementById('insuranceEmptyRow');
+                if (emptyRow) emptyRow.remove();
+
+                var existing = tbody.querySelector('tr[data-entry-id="' + entry.id + '"]');
+                if (existing) existing.remove();
+
+                var statusKey3 = String(entry.status || '').toLowerCase();
+                var statusLabel = entry.statusLabel || entry.status || '';
+                var statusClass = 'bg-slate-100 text-slate-700 dark:bg-slate-700/50 dark:text-slate-300';
+                if (entry.exceedsCreditWarning || statusKey3 === 'overrunapproved' || statusKey3 === '4') {
+                    statusClass = 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300';
+                } else if (statusKey3 === 'paid' || statusKey3 === '3') {
+                    statusClass = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
+                } else if (statusKey3 === 'submitted' || statusKey3 === '2') {
+                    statusClass = 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300';
+                }
+
+                var tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-700/30';
+                tr.setAttribute('data-entry-id', entry.id);
+                tr.innerHTML =
+                    '<td class="p-3 font-semibold text-slate-900 dark:text-white"></td>' +
+                    '<td class="p-3 font-mono tabular-nums text-slate-700 dark:text-slate-300"></td>' +
+                    '<td class="p-3 font-mono tabular-nums"></td>' +
+                    '<td class="p-3 font-mono tabular-nums"></td>' +
+                    '<td class="p-3 font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums"></td>' +
+                    '<td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ' + statusClass + '"></span></td>' +
+                    '<td class="p-3"><span class="text-slate-400">-</span></td>' +
+                    '<td class="p-3 text-center"><button type="button" class="p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded transition" title="حذف ردیف"><i class="bi bi-trash"></i></button></td>';
+
+                var cells = tr.querySelectorAll('td');
+                cells[0].textContent = entry.periodLabel || '';
+                cells[1].textContent = entry.listReceiptNumber || '-';
+                cells[2].textContent = faDigits(entry.insuredPersonnelCount || 0) + ' نفر';
+                cells[3].textContent = formatRial(entry.totalInsurableWages).replace(' ریال', '');
+                cells[4].textContent = formatRial(entry.declaredInsuranceAmount).replace(' ریال', '');
+                cells[5].querySelector('span').textContent = statusLabel;
+                if (entry.receiptFilePath) {
+                    cells[6].innerHTML = '<a href="' + entry.receiptFilePath + '" target="_blank" class="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"><i class="bi bi-file-earmark-arrow-down"></i><span>دانلود فیش</span></a>';
+                }
+                var delBtn = cells[7].querySelector('button');
+                if (delBtn) {
+                    delBtn.addEventListener('click', function () { window.deleteInsuranceEntry(entry.id); });
+                }
+
+                tbody.insertBefore(tr, tbody.firstChild);
+            }
+
+            var counter = document.getElementById('insuranceEntriesCount');
+            if (counter) {
+                var current = parseInt(counter.textContent.replace(/[^\d]/g, ''), 10) || 0;
+                counter.textContent = String(current + 1);
+            }
+        }
+
+        // Overrun warning surfacing after save
+        if (health && health.isOverrun) {
+            showNotification('توجه: مصرف بیمه از سقف ۶.۶٪ عبور کرد (مازاد ' + formatRial(health.overrunAmount) + ').', 'error');
+        }
+    }
+
     // ── Monthly Insurance Entry Submissions ─────────────────────────
     window.openNewInsuranceModal = function () {
         var modal = document.getElementById('newInsuranceModal');
@@ -215,53 +398,72 @@
         var form = document.getElementById('insuranceEntryForm');
         if (!form) return;
 
+        var submitBtn = document.getElementById('insuranceSubmitBtn');
+        if (submitBtn && submitBtn.dataset.busy === '1') return;
+        if (submitBtn) {
+            submitBtn.dataset.busy = '1';
+            submitBtn.disabled = true;
+            submitBtn.classList.add('is-loading');
+            var lbl = submitBtn.querySelector('span');
+            if (lbl) lbl.textContent = 'در حال ثبت...';
+        }
+
+        function resetSubmit() {
+            if (!submitBtn) return;
+            submitBtn.dataset.busy = '0';
+            submitBtn.disabled = false;
+            submitBtn.classList.remove('is-loading');
+            var lbl2 = submitBtn.querySelector('span');
+            if (lbl2) lbl2.textContent = 'ثبت ردیف بیمه';
+        }
+
         var formData = new FormData(form);
         var token = getAntiForgeryToken();
 
-        fetch('/Contracting/Insurance/Save', {
-            method: 'POST',
-            headers: {
-                'RequestVerificationToken': token
-            },
-            body: formData
-        })
-            .then(function (res) { return res.json(); })
+        postFormJson('/Contracting/Insurance/Save', formData, token)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message || 'ردیف بیمه با موفقیت ثبت شد.', 'success');
+                    refreshInsuranceUi(res);
                     window.closeInsuranceModal();
-                    setTimeout(function () { window.location.reload(); }, 600);
-                } else if (res.requiresAcknowledgment) {
+                    form.reset();
+                    resetSubmit();
+                    return;
+                }
+
+                if (res.requiresAcknowledgment) {
                     if (res.canAcknowledge) {
-                        var ack = confirm(res.message + '\nآیا مایل به تایید و ثبت با وجود مازاد سقف بیمه هستید؟');
+                        var ack = confirm((res.message || '') + '\nآیا مایل به تایید و ثبت با وجود مازاد سقف بیمه هستید؟');
                         if (ack) {
                             formData.set('IsOverrunAcknowledged', 'true');
-                            fetch('/Contracting/Insurance/Save', {
-                                method: 'POST',
-                                headers: { 'RequestVerificationToken': token },
-                                body: formData
-                            })
-                                .then(function (r) { return r.json(); })
+                            return postFormJson('/Contracting/Insurance/Save', formData, token)
                                 .then(function (r2) {
                                     if (r2.success) {
                                         showNotification('ردیف بیمه با تایید مازاد سقف ثبت شد.', 'success');
+                                        refreshInsuranceUi(r2);
                                         window.closeInsuranceModal();
-                                        setTimeout(function () { window.location.reload(); }, 600);
+                                        form.reset();
                                     } else {
-                                        showNotification(r2.message, 'error');
+                                        showNotification(r2.message || 'خطا در ثبت ردیف بیمه.', 'error');
                                     }
+                                    resetSubmit();
                                 });
                         }
-                    } else {
-                        showNotification(res.message, 'error');
+                        resetSubmit();
+                        return;
                     }
-                } else {
-                    showNotification(res.message || 'خطا در ثبت ردیف بیمه.', 'error');
+                    showNotification(res.message || 'ثبت نیازمند تایید مازاد سقف بیمه است.', 'error');
+                    resetSubmit();
+                    return;
                 }
+
+                showNotification(res.message || 'خطا در ثبت ردیف بیمه.', 'error');
+                resetSubmit();
             })
             .catch(function (err) {
-                console.error(err);
-                showNotification('خطای شبکه در ثبت ردیف بیمه.', 'error');
+                console.error('[submitInsuranceEntryForm]', err);
+                showNotification('خطای غیرمنتظره در ثبت ردیف بیمه.', 'error');
+                resetSubmit();
             });
     };
 
@@ -275,13 +477,34 @@
                 'RequestVerificationToken': token
             }
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message || 'ردیف بیمه با موفقیت حذف شد.', 'success');
-                    setTimeout(function () { window.location.reload(); }, 600);
+                    var row = document.querySelector('#insuranceEntriesBody tr[data-entry-id="' + entryId + '"]');
+                    if (row) row.remove();
+                    var counter = document.getElementById('insuranceEntriesCount');
+                    if (counter) {
+                        var current = parseInt(counter.textContent.replace(/[^\d]/g, ''), 10) || 0;
+                        counter.textContent = String(Math.max(0, current - 1));
+                    }
+                    // Refresh credit summary after deletion
+                    var cid = getContractId();
+                    if (cid) {
+                        fetch('/Contracting/CreditSummary/' + cid, {
+                            credentials: 'same-origin',
+                            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                        })
+                            .then(readJsonSafely)
+                            .then(function (cs) {
+                                if (cs && cs.success && cs.data) {
+                                    refreshInsuranceUi({ creditSummary: cs.data });
+                                }
+                            })
+                            .catch(function () { /* silent */ });
+                    }
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در حذف ردیف بیمه.', 'error');
                 }
             })
             .catch(function (err) {
@@ -351,14 +574,14 @@
             },
             body: JSON.stringify(dto)
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     window.closeClauseModal();
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در ثبت ماده پیمان.', 'error');
                 }
             })
             .catch(function (err) {
@@ -375,14 +598,18 @@
             method: 'POST',
             headers: { 'RequestVerificationToken': token }
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در حذف ماده پیمان.', 'error');
                 }
+            })
+            .catch(function (err) {
+                console.error(err);
+                showNotification('خطای شبکه در حذف ماده پیمان.', 'error');
             });
     };
 
@@ -433,14 +660,14 @@
             headers: { 'RequestVerificationToken': token },
             body: formData
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     window.closeAmendmentModal();
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در ثبت الحاقیه.', 'error');
                 }
             })
             .catch(function (err) {
@@ -457,14 +684,18 @@
             method: 'POST',
             headers: { 'RequestVerificationToken': token }
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در حذف الحاقیه.', 'error');
                 }
+            })
+            .catch(function (err) {
+                console.error(err);
+                showNotification('خطای شبکه در حذف الحاقیه.', 'error');
             });
     };
 
@@ -492,14 +723,14 @@
             headers: { 'RequestVerificationToken': token },
             body: formData
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     window.closeGuaranteeModal();
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در ثبت ضمانت‌نامه.', 'error');
                 }
             })
             .catch(function (err) {
@@ -516,14 +747,18 @@
             method: 'POST',
             headers: { 'RequestVerificationToken': token }
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در حذف ضمانت‌نامه.', 'error');
                 }
+            })
+            .catch(function (err) {
+                console.error(err);
+                showNotification('خطای شبکه در حذف ضمانت‌نامه.', 'error');
             });
     };
 
@@ -541,7 +776,7 @@
             method: 'POST',
             headers: { 'RequestVerificationToken': token }
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (btn) {
                     btn.disabled = false;
@@ -598,14 +833,14 @@
             },
             body: JSON.stringify(dto)
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     window.closeStatementModal();
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در ثبت صورت‌وضعیت.', 'error');
                 }
             })
             .catch(function (err) {
@@ -622,14 +857,18 @@
             method: 'POST',
             headers: { 'RequestVerificationToken': token }
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در حذف صورت‌وضعیت.', 'error');
                 }
+            })
+            .catch(function (err) {
+                console.error(err);
+                showNotification('خطای شبکه در حذف صورت‌وضعیت.', 'error');
             });
     };
 
@@ -642,13 +881,13 @@
             method: 'POST',
             headers: { 'RequestVerificationToken': token }
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     setTimeout(function () { window.location.reload(); }, 1000);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در ارزیابی هشدارها.', 'error');
                 }
             })
             .catch(function (err) {
@@ -688,8 +927,11 @@
             }
 
             userLookupTimeout = setTimeout(function () {
-                fetch('/Contracting/UsersLookup?term=' + encodeURIComponent(val))
-                    .then(function (r) { return r.json(); })
+                fetch('/Contracting/UsersLookup?term=' + encodeURIComponent(val), {
+                    credentials: 'same-origin',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                })
+                    .then(readJsonSafely)
                     .then(function (res) {
                         if (!res || !res.success || !res.data || res.data.length === 0) {
                             resultsBox.innerHTML = '<div class="p-2 text-xs text-slate-400 text-center">کاربری یافت نشد</div>';
@@ -754,14 +996,14 @@
             },
             body: JSON.stringify(dto)
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     window.closeAlertSubModal();
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در ثبت اشتراک هشدار.', 'error');
                 }
             })
             .catch(function (err) {
@@ -778,22 +1020,121 @@
             method: 'POST',
             headers: { 'RequestVerificationToken': token }
         })
-            .then(function (res) { return res.json(); })
+            .then(readJsonSafely)
             .then(function (res) {
                 if (res.success) {
                     showNotification(res.message, 'success');
                     setTimeout(function () { window.location.reload(); }, 600);
                 } else {
-                    showNotification(res.message, 'error');
+                    showNotification(res.message || 'خطا در حذف اشتراک هشدار.', 'error');
                 }
+            })
+            .catch(function (err) {
+                console.error(err);
+                showNotification('خطای شبکه در حذف اشتراک هشدار.', 'error');
             });
     };
+
+    // ── Excel Export (real file download, no stuck tab) ─────────────
+    function initExcelExport() {
+        var link = document.getElementById('btnExportInsuranceCardex');
+        if (!link) return;
+
+        link.addEventListener('click', function (e) {
+            // Let the browser handle it natively when downloads are not intercepted
+            // (plain anchor with download attr). We only take over to guarantee a
+            // clean blob download + error toast when something fails server-side.
+            if (link.dataset.exportBusy === '1') {
+                e.preventDefault();
+                return;
+            }
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            var url = link.getAttribute('href');
+            if (!url) return;
+
+            var label = link.querySelector('.export-label');
+            var originalText = label ? label.textContent : '';
+            link.dataset.exportBusy = '1';
+            link.classList.add('is-loading');
+            link.setAttribute('aria-busy', 'true');
+            if (label) label.textContent = 'در حال آماده‌سازی...';
+
+            function reset() {
+                link.dataset.exportBusy = '0';
+                link.classList.remove('is-loading');
+                link.removeAttribute('aria-busy');
+                if (label) label.textContent = originalText || 'خروجی اکسل';
+            }
+
+            fetch(url, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            })
+                .then(function (res) {
+                    var contentType = (res.headers.get('Content-Type') || '').toLowerCase();
+
+                    if (!res.ok) {
+                        // Server returned JSON error (or HTML error page)
+                        if (contentType.indexOf('application/json') >= 0) {
+                            return res.json().then(function (data) {
+                                throw new Error((data && data.message) || 'خطا در تولید فایل اکسل.');
+                            });
+                        }
+                        throw new Error('خطا در تولید فایل اکسل (کد ' + res.status + ').');
+                    }
+
+                    // Guard: if the server accidentally returned HTML/JSON instead of
+                    // a spreadsheet, do NOT save a corrupt .xlsx — surface a toast.
+                    if (contentType.indexOf('spreadsheetml') < 0 && contentType.indexOf('octet-stream') < 0) {
+                        if (contentType.indexOf('application/json') >= 0) {
+                            return res.json().then(function (data) {
+                                throw new Error((data && data.message) || 'پاسخ سرور فایل اکسل نبود.');
+                            });
+                        }
+                        throw new Error('پاسخ سرور فایل اکسل معتبر نبود.');
+                    }
+
+                    var disposition = res.headers.get('Content-Disposition') || '';
+                    var match = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(disposition);
+                    var fileName = 'InsuranceCardex.xlsx';
+                    if (match) {
+                        fileName = decodeURIComponent(match[1] || match[2] || fileName);
+                    }
+
+                    return res.blob().then(function (blob) {
+                        if (!blob || blob.size === 0) {
+                            throw new Error('فایل اکسل خالی است.');
+                        }
+                        var objectUrl = URL.createObjectURL(blob);
+                        var a = document.createElement('a');
+                        a.href = objectUrl;
+                        a.download = fileName;
+                        a.rel = 'noopener';
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1500);
+                        showNotification('فایل اکسل کاردکس با موفقیت دانلود شد.', 'success');
+                    });
+                })
+                .catch(function (err) {
+                    console.error('[ExportInsuranceCardex]', err);
+                    showNotification((err && err.message) || 'خطا در خروجی اکسل. لطفاً دوباره تلاش کنید.', 'error');
+                })
+                .finally(reset);
+        });
+    }
 
     // ── Document Initialization ─────────────────────────────────────
     document.addEventListener('DOMContentLoaded', function () {
         initTabs();
         setupInsuranceOverrunGuard();
         setupUserAutocomplete();
+        initExcelExport();
     });
 
 })();

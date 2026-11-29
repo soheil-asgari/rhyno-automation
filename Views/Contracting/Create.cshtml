@@ -58,6 +58,15 @@
                         <label class="cnt-label">محل اجرای پروژه</label>
                         <input asp-for="ProjectLocation" placeholder="مثال: تهران - منطقه ۲" class="cnt-input text-xs" />
                     </div>
+                    <div>
+                        <label class="cnt-label">وضعیت پیمان *</label>
+                        <select asp-for="Status" class="cnt-select text-xs">
+                            @foreach (var st in Enum.GetValues<ContractingProjectStatus>())
+                            {
+                                <option value="@st" selected="@(Model.Status == st ? "selected" : null)">@st.ToPersianLabel()</option>
+                            }
+                        </select>
+                    </div>
                 </div>
             </div>
 

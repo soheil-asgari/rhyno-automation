@@ -169,8 +169,27 @@
         });
     }
 
+    // ── Filter Submit Button: keep label/icon visible while loading ──
+    function initFilterSubmit() {
+        var form = document.querySelector('form.cnt-filter-grid');
+        var btn = document.getElementById('applyFilterBtn');
+        if (!form || !btn) return;
+
+        form.addEventListener('submit', function () {
+            if (btn.dataset.busy === '1') return;
+            btn.dataset.busy = '1';
+            btn.classList.add('is-active');
+            btn.setAttribute('aria-busy', 'true');
+            var label = btn.querySelector('span');
+            if (label) label.textContent = 'در حال اعمال...';
+            var icon = btn.querySelector('i');
+            if (icon) icon.className = 'bi bi-arrow-repeat text-white';
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         initFilters();
         initActions();
+        initFilterSubmit();
     });
 })();

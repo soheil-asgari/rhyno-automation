@@ -11,6 +11,7 @@ using OfficeAutomation.Services;
 using OfficeAutomation.Services.Security;
 using OfficeAutomation.Modules.Finance.Domain;
 using OfficeAutomation.Modules.Finance.Infrastructure.Persistence;
+using OfficeAutomation.Modules.Workflow.Infrastructure.Persistence;
 
 namespace OfficeAutomation.Controllers.Financial
 {
@@ -26,6 +27,190 @@ public class VouchersController : Controller
         {
             _context = context;
             _ledgerService = ledgerService;
+        }
+
+        public class VoucherActionRequest
+        {
+            public string? Reason { get; set; }
+        }
+
+        /// <summary>بررسی سند (موقت → بررسی شده).</summary>
+        [HttpPost("/api/vouchers/{id:int}/review")]
+        [PermissionAuthorize("Finance.Edit")]
+        public async Task<IActionResult> ReviewVoucher(int id)
+        {
+            return await ProgressVoucher(id, VoucherStatus.Reviewed, "بررسی");
+        }
+
+        /// <summary>تأیید سند (بررسی شده → تأیید).</summary>
+        [HttpPost("/api/vouchers/{id:int}/approve")]
+        [PermissionAuthorize("Finance.Edit")]
+        public async Task<IActionResult> ApproveVoucher(int id)
+        {
+            return await ProgressVoucher(id, VoucherStatus.Approved, "تأیید");
+        }
+
+        private async Task<IActionResult> ProgressVoucher(int id, VoucherStatus target, string actionName)
+        {
+            try
+            {
+                var voucher = await _ledgerService.ChangeVoucherStatusAsync(id, target);
+                return Ok(new { id = voucher.Id, status = voucher.Status.ToString(), message = $"سند {voucher.VoucherNumber ?? voucher.SequenceNumber} {actionName} شد." });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        /// <summary>ثبت یادآوری برای سند انتخابی (در مرکز اعلان‌های کاربر جاری نمایش داده می‌شود).</summary>
+        [HttpPost("/api/vouchers/{id:int}/remind")]
+        [PermissionAuthorize("Finance.View")]
+        public async Task<IActionResult> RemindVoucher(int id, [FromBody] VoucherActionRequest? request)
+        {
+            var voucher = await _context.VoucherHeaders.AsNoTracking()
+                .Select(v => new { v.Id, v.VoucherNumber, v.SequenceNumber, v.Description })
+                .FirstOrDefaultAsync(v => v.Id == id);
+            if (voucher == null) return NotFound(new { message = "سند یافت نشد." });
+
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+            var notificationService = HttpContext.RequestServices.GetRequiredService<NotificationService>();
+            await notificationService.UpsertActiveAsync(
+                userId,
+                "یادآوری سند حسابداری",
+                $"یادآوری برای سند {voucher.VoucherNumber ?? voucher.SequenceNumber}" +
+                    (string.IsNullOrWhiteSpace(request?.Reason) ? "" : ": " + request.Reason.Trim()) +
+                    (string.IsNullOrWhiteSpace(voucher.Description) ? "" : " — " + voucher.Description),
+                severity: NotificationSeverity.Warning,
+                linkUrl: "/Finance/Vouchers/Edit/" + voucher.Id,
+                sourceModule: "Finance",
+                sourceEntityType: "VoucherReminder",
+                sourceEntityId: voucher.Id);
+
+            return Ok(new { message = "یادآوری ثبت شد و در مرکز اعلان‌ها نمایش داده می‌شود." });
+        }
+
+        /// <summary>فهرست پیوست‌های سند.</summary>
+        [HttpGet("/api/vouchers/{id:int}/attachments")]
+        public async Task<IActionResult> GetAttachments(int id)
+        {
+            var archive = HttpContext.RequestServices.GetRequiredService<IWorkflowDbContext>();
+            var items = await archive.DocumentArchiveItems.AsNoTracking()
+                .Where(d => d.RelatedEntityType == "Voucher" && d.RelatedEntityId == id)
+                .OrderByDescending(d => d.CreatedAt)
+                .Select(d => new { d.Id, d.Title, d.FileName, d.FileSize, d.ContentType, createdAt = d.CreatedAt })
+                .ToListAsync();
+            return Ok(items);
+        }
+
+        private static readonly HashSet<string> VoucherAttachmentExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".xls", ".xlsx", ".txt", ".csv", ".zip", ".rar"
+        };
+
+        /// <summary>افزودن پیوست به سند (ذخیره در بایگانی اسناد).</summary>
+        [HttpPost("/api/vouchers/{id:int}/attachments")]
+        [PermissionAuthorize("Archive.Create")]
+        [RequestSizeLimit(20 * 1024 * 1024)]
+        public async Task<IActionResult> UploadAttachment(int id, IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+                return BadRequest(new { message = "فایل انتخابی معتبر نیست." });
+
+            if (file.Length > 20 * 1024 * 1024)
+                return BadRequest(new { message = "حجم فایل بیشتر از حد مجاز (۲۰ مگابایت) است." });
+
+            var extension = Path.GetExtension(file.FileName);
+            if (string.IsNullOrWhiteSpace(extension) || !VoucherAttachmentExtensions.Contains(extension))
+                return BadRequest(new { message = "پسوند فایل مجاز نیست." });
+
+            var exists = await _context.VoucherHeaders.AsNoTracking().AnyAsync(v => v.Id == id);
+            if (!exists) return NotFound(new { message = "سند یافت نشد." });
+
+            var environment = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>();
+            var pathResolver = HttpContext.RequestServices.GetRequiredService<Services.Tenancy.ITenantPathResolver>();
+            var archive = HttpContext.RequestServices.GetRequiredService<IWorkflowDbContext>();
+
+            var storedFileName = $"{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
+            var uploadRoot = pathResolver.GetArchiveRoot(Path.Combine(environment.ContentRootPath, "App_Data"));
+            Directory.CreateDirectory(uploadRoot);
+            await using (var stream = new FileStream(Path.Combine(uploadRoot, storedFileName), FileMode.Create))
+            {
+                await file.CopyToAsync(stream);
+            }
+
+            var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
+            var item = new DocumentArchiveItem
+            {
+                Title = Path.GetFileName(file.FileName),
+                Category = "Vouchers",
+                AccessLevel = DocumentArchiveVisibilityLevels.Module,
+                RelatedModule = "Finance",
+                RelatedEntityType = "Voucher",
+                RelatedEntityId = id,
+                FileName = file.FileName,
+                StoredFileName = storedFileName,
+                RelativePath = pathResolver.GetTenantRelativePath("uploads", "archive", storedFileName),
+                ContentType = contentType,
+                FileSize = file.Length,
+                IsPreviewable = contentType.StartsWith("image/") || contentType.StartsWith("text/") ||
+                                contentType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase),
+                CreatedByUserId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty
+            };
+            archive.DocumentArchiveItems.Add(item);
+            await archive.SaveChangesAsync();
+
+            return Ok(new { id = item.Id, fileName = item.FileName, message = "پیوست با موفقیت ثبت شد." });
+        }
+
+        /// <summary>ابطال (حذف منطقی) سند غیرقطعی.</summary>
+        [HttpPost("/api/vouchers/{id:int}/void")]
+        [PermissionAuthorize("Finance.Delete")]
+        public async Task<IActionResult> VoidVoucher(int id, [FromBody] VoucherActionRequest? request)
+        {
+            try
+            {
+                var voucher = await _ledgerService.VoidVoucherAsync(id, request?.Reason);
+                return Ok(new { id = voucher.Id, status = voucher.Status.ToString(), message = $"سند {voucher.VoucherNumber} ابطال شد." });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        /// <summary>ثبت قطعی سند.</summary>
+        [HttpPost("/api/vouchers/{id:int}/post")]
+        [PermissionAuthorize("Finance.Edit")]
+        public async Task<IActionResult> PostVoucher(int id)
+        {
+            try
+            {
+                var userName = CurrentUserName;
+                var voucher = await _ledgerService.PostVoucherAsync(id, userName);
+                return Ok(new { id = voucher.Id, status = voucher.Status.ToString(), message = $"سند {voucher.VoucherNumber} با موفقیت ثبت قطعی شد." });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        /// <summary>ایجاد کپی پیش‌نویس از سند انتخابی.</summary>
+        [HttpPost("/api/vouchers/{id:int}/copy")]
+        [PermissionAuthorize("Finance.Create")]
+        public async Task<IActionResult> CopyVoucher(int id)
+        {
+            try
+            {
+                var userName = CurrentUserName;
+                var voucher = await _ledgerService.CopyVoucherAsync(id, issuedBy: userName);
+                return Ok(new { id = voucher.Id, voucherNo = voucher.VoucherNumber?.ToString() ?? voucher.SequenceNumber.ToString(), message = $"سند کپی شد. سند جدید: {voucher.SequenceNumber}" });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         [HttpGet("/Finance/Vouchers")]
@@ -91,7 +276,12 @@ public class VouchersController : Controller
             [FromQuery] string? description = null,
             [FromQuery] string? referenceNo = null,
             [FromQuery] string? fromDate = null,
-            [FromQuery] string? toDate = null)
+            [FromQuery] string? toDate = null,
+            [FromQuery] string? dailyNo = null,
+            [FromQuery] string? amount = null,
+            [FromQuery] string? createdBy = null,
+            [FromQuery] string? modifiedBy = null,
+            [FromQuery] string? checkedBy = null)
         {
             try
             {
@@ -101,7 +291,7 @@ public class VouchersController : Controller
                     .Include(v => v.FiscalYear)
                     .AsQueryable();
 
-                if (!string.IsNullOrWhiteSpace(voucherNo) && int.TryParse(voucherNo, out var vn))
+                if (!string.IsNullOrWhiteSpace(voucherNo) && int.TryParse(NormalizeDigits(voucherNo), out var vn))
                     query = query.Where(v => v.VoucherNumber == vn);
 
                 if (!string.IsNullOrWhiteSpace(fromDate))
@@ -112,10 +302,9 @@ public class VouchersController : Controller
 
                 if (!string.IsNullOrWhiteSpace(status))
                 {
-                    var statusVal = int.TryParse(status, out var si)
-                        ? (VoucherStatus)si
-                        : VoucherStatus.Draft;
-                    query = query.Where(v => v.Status == statusVal);
+                    var statusVal = ParseStatusFilter(status);
+                    if (statusVal == null) return Ok(new { items = Array.Empty<object>(), totalCount = 0, page, pageSize });
+                    query = query.Where(v => v.Status == statusVal.Value);
                 }
 
                 if (!string.IsNullOrWhiteSpace(voucherType))
@@ -124,9 +313,30 @@ public class VouchersController : Controller
                 if (!string.IsNullOrWhiteSpace(description))
                     query = query.Where(v => v.Description != null && v.Description.Contains(description));
 
+                if (!string.IsNullOrWhiteSpace(referenceNo))
+                    query = query.Where(v => v.Reference != null && v.Reference.Contains(NormalizeDigits(referenceNo)));
+
+                if (!string.IsNullOrWhiteSpace(dailyNo) && int.TryParse(NormalizeDigits(dailyNo), out var dn))
+                    query = query.Where(v => v.SequenceNumber == dn);
+
+                if (!string.IsNullOrWhiteSpace(amount) &&
+                    decimal.TryParse(NormalizeDigits(amount).Replace(",", ""), System.Globalization.NumberStyles.Any,
+                        System.Globalization.CultureInfo.InvariantCulture, out var amt))
+                    query = query.Where(v => v.TotalDebits == amt);
+
+                if (!string.IsNullOrWhiteSpace(createdBy))
+                    query = query.Where(v => v.IssuedBy != null && v.IssuedBy.Contains(createdBy));
+
+                if (!string.IsNullOrWhiteSpace(modifiedBy))
+                    query = query.Where(v => v.LastModifiedBy != null && v.LastModifiedBy.Contains(modifiedBy));
+
+                // ستون «آخرین بررسی کننده» فعلاً داده‌ای ندارد؛ فیلتر روی آن همیشه خالی برمی‌گرداند.
+                if (!string.IsNullOrWhiteSpace(checkedBy))
+                    query = query.Where(v => false);
+
                 var totalCount = await query.CountAsync();
 
-                var items = await query
+                var rows = await query
                     .OrderByDescending(v => v.VoucherDate)
                     .ThenByDescending(v => v.SequenceNumber)
                     .Skip((page - 1) * pageSize)
@@ -135,7 +345,7 @@ public class VouchersController : Controller
                     {
                         id = v.Id,
                         voucherNo = v.VoucherNumber.ToString() ?? v.SequenceNumber.ToString(),
-                        voucherDate = v.VoucherDate.ToString("yyyy/MM/dd"),
+                        voucherDateRaw = v.VoucherDate,
                         status = v.Status.ToString(),
                         voucherType = v.JournalType.Name,
                         description = v.Description ?? "",
@@ -148,12 +358,50 @@ public class VouchersController : Controller
                     })
                     .ToListAsync();
 
+                var items = rows.Select(v => new
+                {
+                    v.id,
+                    v.voucherNo,
+                    voucherDate = ToJalaliString(v.voucherDateRaw),
+                    v.status,
+                    v.voucherType,
+                    v.description,
+                    v.referenceNo,
+                    v.dailyNo,
+                    v.totalAmount,
+                    v.createdBy,
+                    v.modifiedBy,
+                    v.checkedBy
+                }).ToList();
+
                 return Ok(new { items, totalCount, page, pageSize });
             }
             catch (Exception ex)
             {
                 return StatusCode(500, new { message = ex.Message, detail = ex.InnerException?.Message });
             }
+        }
+
+        private static VoucherStatus? ParseStatusFilter(string status)
+        {
+            var normalized = NormalizeDigits(status).Trim();
+            if (int.TryParse(normalized, out var numeric))
+            {
+                return Enum.IsDefined(typeof(VoucherStatus), numeric) ? (VoucherStatus)numeric : null;
+            }
+
+            var persian = new Dictionary<string, VoucherStatus>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["موقت"] = VoucherStatus.Draft, ["پیش‌نویس"] = VoucherStatus.Draft, ["draft"] = VoucherStatus.Draft,
+                ["بررسی شده"] = VoucherStatus.Reviewed, ["reviewed"] = VoucherStatus.Reviewed,
+                ["تأیید"] = VoucherStatus.Approved, ["تایید"] = VoucherStatus.Approved, ["تایید شده"] = VoucherStatus.Approved, ["approved"] = VoucherStatus.Approved,
+                ["قطعی"] = VoucherStatus.Permanent, ["permanent"] = VoucherStatus.Permanent,
+                ["ثبت شده"] = VoucherStatus.Posted, ["posted"] = VoucherStatus.Posted,
+                ["برگشت"] = VoucherStatus.Reversed, ["reversed"] = VoucherStatus.Reversed,
+                ["لغو شده"] = VoucherStatus.Cancelled, ["ابطال"] = VoucherStatus.Cancelled, ["cancelled"] = VoucherStatus.Cancelled,
+                ["رد"] = VoucherStatus.Rejected, ["rejected"] = VoucherStatus.Rejected
+            };
+            return persian.TryGetValue(normalized, out var mapped) ? mapped : null;
         }
 
         [HttpGet("/api/vouchers/subsidiaries")]

@@ -35,7 +35,17 @@ public class ContractInsuranceCreditQueryService : IContractInsuranceCreditQuery
         }
 
         // ── ۱. محاسبات اعتبار ریالی بیمه ─────────────────────────────────
-        var totalInsuranceCeiling = contract.TotalInsuranceCeilingAmount;
+        // سقف اعتبار ریالی بیمه همیشه از مبلغ موثر جاری و نرخ کل بیمه محاسبه می‌شود
+        // تا با تغییر الحاقیه‌ها و مبلغ موثر پیمان کاملاً همگام بماند.
+        var ceilingRate = contract.TotalInsuranceRate > 0m
+            ? contract.TotalInsuranceRate
+            : (contract.ContractorInsuranceRate + contract.EmployerInsuranceRate);
+        var computedCeiling = (ceilingRate > 0m && contract.EffectiveContractAmount > 0m)
+            ? Math.Round(contract.EffectiveContractAmount * (ceilingRate / 100m), 2, MidpointRounding.AwayFromZero)
+            : 0m;
+        var totalInsuranceCeiling = computedCeiling > 0m
+            ? computedCeiling
+            : contract.TotalInsuranceCeilingAmount;
         var totalUsedInsurance = contract.InsuranceEntries.Sum(e => e.DeclaredInsuranceAmount);
         var remainingRialCredit = totalInsuranceCeiling - totalUsedInsurance;
         var rialUsagePercent = totalInsuranceCeiling > 0
@@ -170,7 +180,15 @@ public class ContractInsuranceCreditQueryService : IContractInsuranceCreditQuery
             throw new InvalidOperationException($"قرارداد پیمانکاری با شناسه {contractId} یافت نشد.");
         }
 
-        var ceiling = contract.TotalInsuranceCeilingAmount;
+        var previewCeilingRate = contract.TotalInsuranceRate > 0m
+            ? contract.TotalInsuranceRate
+            : (contract.ContractorInsuranceRate + contract.EmployerInsuranceRate);
+        var previewComputedCeiling = (previewCeilingRate > 0m && contract.EffectiveContractAmount > 0m)
+            ? Math.Round(contract.EffectiveContractAmount * (previewCeilingRate / 100m), 2, MidpointRounding.AwayFromZero)
+            : 0m;
+        var ceiling = previewComputedCeiling > 0m
+            ? previewComputedCeiling
+            : contract.TotalInsuranceCeilingAmount;
         var currentTotalUsed = contract.InsuranceEntries
             .Where(e => !excludeEntryId.HasValue || e.Id != excludeEntryId.Value)
             .Sum(e => e.DeclaredInsuranceAmount);

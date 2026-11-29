@@ -52,8 +52,9 @@
 
         wrap.appendChild(input);
         wrap.appendChild(clearBtn);
-        wrap.appendChild(list);
         host.appendChild(wrap);
+        // Dropdown lives in <body> so overflow:auto grid cells never clip it.
+        document.body.appendChild(list);
 
         var items = [];
         var activeIndex = -1;
@@ -61,16 +62,40 @@
         var destroyed = false;
         var selected = null;
 
+        function positionList() {
+            var r = input.getBoundingClientRect();
+            var width = Math.max(r.width, 320);
+            var maxH = 260;
+            var spaceBelow = root.innerHeight - r.bottom - 6;
+            var spaceAbove = r.top - 6;
+            var openUp = spaceBelow < Math.min(maxH, 160) && spaceAbove > spaceBelow;
+            list.style.width = width + 'px';
+            list.style.maxHeight = Math.min(maxH, Math.max(120, openUp ? spaceAbove : spaceBelow)) + 'px';
+            list.style.right = (root.innerWidth - r.right) + 'px';
+            list.style.left = 'auto';
+            list.style.top = openUp ? 'auto' : (r.bottom + 1) + 'px';
+            list.style.bottom = openUp ? (root.innerHeight - r.top + 1) + 'px' : 'auto';
+        }
+
+        function showList() {
+            list.hidden = false;
+            positionList();
+            input.setAttribute('aria-expanded', 'true');
+        }
+
         function close() {
             list.hidden = true;
             input.setAttribute('aria-expanded', 'false');
             activeIndex = -1;
         }
 
+        function onReposition() { if (!list.hidden) positionList(); }
+        root.addEventListener('resize', onReposition);
+        document.addEventListener('scroll', onReposition, true);
+
         function renderMessage(text, kind) {
             list.innerHTML = '<div class="acc-picker-msg ' + (kind || '') + '">' + Utils.escapeHtml(text) + '</div>';
-            list.hidden = false;
-            input.setAttribute('aria-expanded', 'true');
+            showList();
         }
 
         function renderItems() {
@@ -85,14 +110,14 @@
                     '<span class="acc-picker-path">' + Utils.escapeHtml(item.groupName || '') + ' › ' + Utils.escapeHtml(item.generalName || '') + '</span>' +
                     '</div>';
             }).join('');
-            list.hidden = false;
-            input.setAttribute('aria-expanded', 'true');
+            showList();
         }
 
         function choose(item) {
             if (!item) return;
             selected = item;
-            input.value = item.code + ' - ' + item.name;
+            input.value = item.code || '';
+            input.title = item.name || '';
             clearBtn.hidden = false;
             close();
             onSelect(item);
@@ -195,14 +220,18 @@
                     return;
                 }
                 selected = account;
-                input.value = (account.code || '') + (account.name ? ' - ' + account.name : '');
+                input.value = account.code || '';
+                input.title = account.name || '';
                 clearBtn.hidden = false;
             },
             getValue: function () { return selected; },
             focus: function () { input.focus(); },
             destroy: function () {
                 destroyed = true;
+                root.removeEventListener('resize', onReposition);
+                document.removeEventListener('scroll', onReposition, true);
                 wrap.remove();
+                list.remove();
             }
         };
     }

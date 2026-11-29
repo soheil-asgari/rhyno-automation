@@ -129,6 +129,12 @@
             if (link.closest('form')) return;
             if (link.hasAttribute('data-ajax') || link.hasAttribute('data-ajax-url')) return;
 
+            // Never delegate file-download / export endpoints to a tab iframe —
+            // they return binary attachments (Excel/PDF), not HTML views.
+            if (link.hasAttribute('data-export-excel') || link.hasAttribute('data-export')) return;
+            if (link.hasAttribute('data-no-tab')) return;
+            if (/\/(Export|Download|File|Attachment)/i.test(href)) return;
+
             var parentTabs = (window.parent && window.parent.RhynoTabs) || (window.top && window.top.RhynoTabs);
             if (parentTabs && typeof parentTabs.open === 'function') {
                 e.preventDefault();

@@ -147,7 +147,7 @@
                     <option value="">همه وضعیت‌ها</option>
                     @foreach (var val in Enum.GetValues<ContractingProjectStatus>())
                     {
-                        <option value="@val" selected="@(Model.Filter.Status == val ? "selected" : null)">@val</option>
+                        <option value="@val" selected="@(Model.Filter.Status == val ? "selected" : null)">@val.ToPersianLabel()</option>
                     }
                 </select>
             </div>
@@ -166,9 +166,9 @@
 
             <!-- دکمه‌ها -->
             <div class="flex items-center gap-1.5">
-                <button type="submit" class="cnt-btn cnt-btn-slate cnt-btn-sm flex-1">
-                    <i class="bi bi-filter"></i>
-                    <span>اعمال فیلتر</span>
+                <button type="submit" id="applyFilterBtn" class="cnt-btn cnt-btn-slate cnt-btn-sm flex-1 text-white">
+                    <i class="bi bi-filter text-white"></i>
+                    <span class="text-white">اعمال فیلتر</span>
                 </button>
                 <a asp-action="Index" class="cnt-btn cnt-btn-secondary cnt-btn-icon cnt-btn-sm" title="پاکسازی فیلترها">
                     <i class="bi bi-arrow-counterclockwise"></i>
@@ -279,8 +279,8 @@
                         <!-- مصرف اعتبار بیمه با پروگرس‌بار دقیق و تولتیپ -->
                         <td class="min-w-[180px]">
                             <div class="flex items-center justify-between text-xs mb-1">
-                                <span class="cnt-badge @healthBadge text-[10px]">
-                                    @c.InsuranceUsagePercent%
+                                <span class="cnt-badge @healthBadge text-[10px] tabular-nums">
+                                    @ContractingDateHelper.ToPersianDigits(c.InsuranceUsagePercent.ToString("N1"))٪
                                 </span>
                                 <span class="text-slate-500 dark:text-slate-400 tabular-nums text-[10px]">
                                     مانده: @ContractingDateHelper.FormatRial(c.RemainingInsuranceCredit, false)
@@ -293,18 +293,25 @@
 
                         <!-- مهلت زمانی -->
                         <td class="text-center">
-                            <span class="cnt-badge @timeBadge">
-                                @c.RemainingDays روز
+                            <span class="cnt-badge @timeBadge tabular-nums">
+                                @if (c.EffectiveEndDate.HasValue)
+                                {
+                                    <span>@ContractingDateHelper.ToPersianDigits(c.RemainingDays.ToString()) روز</span>
+                                }
+                                else
+                                {
+                                    <span>بدون تاریخ پایان</span>
+                                }
                             </span>
                             <div class="text-[10px] text-slate-400 mt-0.5">
-                                تا @ContractingDateHelper.ToJalaliString(c.EffectiveEndDate)
+                                تا @ContractingDateHelper.ToJalaliStringPersian(c.EffectiveEndDate)
                             </div>
                         </td>
 
                         <!-- وضعیت -->
                         <td class="text-center">
-                            <span class="cnt-badge cnt-badge-neutral">
-                                @c.Status
+                            <span class="cnt-badge @c.Status.ToBadgeClass()">
+                                @c.Status.ToPersianLabel()
                             </span>
                         </td>
 
@@ -314,7 +321,7 @@
                                 <a asp-action="Details" asp-route-id="@c.Id"
                                    data-open-cockpit
                                    data-title="@c.Title"
-                                   class="p-1.5 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition" title="مشاهده کاک‌پیت پیمان">
+                                   class="p-1.5 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition" title="مشاهده کاردکس پیمان">
                                     <i class="bi bi-speedometer2"></i>
                                 </a>
                                 <button type="button"

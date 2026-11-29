@@ -298,10 +298,12 @@ public sealed class AccountReviewService : IAccountReviewService
             1 => (Code: line.GroupCode, Name: line.GroupName),
             2 => (Code: line.GeneralCode, Name: line.GeneralName),
             3 => (Code: line.SubsidiaryCode, Name: line.SubsidiaryName),
-            4 => (Code: line.DetailedCode ?? line.SubsidiaryCode, Name: line.DetailedName ?? line.SubsidiaryName),
-            5 => (Code: line.FloatingCode ?? line.SubsidiaryCode, Name: line.FloatingName ?? line.SubsidiaryName),
-            6 => (Code: line.FloatingCode ?? line.SubsidiaryCode, Name: line.FloatingName ?? line.SubsidiaryName),
-            7 => (Code: line.CurrencyCode ?? line.SubsidiaryCode, Name: line.CurrencyName ?? line.SubsidiaryName),
+            4 => (Code: line.DetailedCode ?? "(بدون تفصیلی)", Name: line.DetailedName ?? "(بدون حساب تفصیلی)"),
+            5 => (Code: line.FloatingCode ?? "(بدون شناور)", Name: line.FloatingName ?? "(بدون شناور)"),
+            6 => (Code: line.FloatingCode ?? "(بدون شناور)", Name: line.FloatingName ?? "(بدون شناور)"),
+            7 => (Code: line.CurrencyCode ?? "(بدون ارز)", Name: line.CurrencyName ?? "(بدون ارز)"),
+            8 => (Code: line.DetailedCode ?? "(بدون پیگیری)", Name: line.DetailedName ?? "(بدون پیگیری)"),
+            9 => (Code: line.DetailedCode ?? "(بدون تفصیلی)", Name: line.DetailedName ?? "(بدون حساب تفصیلی)"),
             _ => (Code: line.SubsidiaryCode, Name: line.SubsidiaryName),
         });
 
@@ -324,7 +326,7 @@ public sealed class AccountReviewService : IAccountReviewService
                     Source = string.Join("، ", g.Select(x => GetSourceName(x.JournalCode, x.JournalName)).Distinct()),
                     SourceCode = string.Join(",", g.Select(x => x.JournalCode).Distinct()),
                     Path = BuildAccountPath(g.Key.Code ?? "", request.Level),
-                    HasChildren = request.Level < 6,
+                    HasChildren = request.Level < 4,
                 };
             })
             .OrderBy(r => r.Code)
@@ -353,7 +355,7 @@ public sealed class AccountReviewService : IAccountReviewService
         var (from, to) = await ResolveDateRangeAsync(request, ct);
         var query = BuildBaseQuery(request, from, to);
 
-        // Filter by parent code at the child level
+        // Filter by parent code at the PARENT level (children derive from these lines)
         query = request.Level switch
         {
             // Current level is Group (1) -> show General (2) children
@@ -364,6 +366,7 @@ public sealed class AccountReviewService : IAccountReviewService
             3 => query.Where(l => l.SubsidiaryAccount.Code == parentCode),
             // Current level is Detailed (4) -> show Floating (5) children
             4 => query.Where(l => l.DetailedAccount != null && l.DetailedAccount.Code == parentCode),
+            5 => query.Where(l => l.FloatingDetailAccount != null && l.FloatingDetailAccount.Code == parentCode),
             _ => query.Where(l => l.SubsidiaryAccount.Code == parentCode),
         };
 
@@ -389,13 +392,13 @@ public sealed class AccountReviewService : IAccountReviewService
             })
             .ToListAsync(ct);
 
-        var childLevel = Math.Min(request.Level + 1, 7);
+        var childLevel = Math.Min(request.Level + 1, 5);
         var grouped = lines.GroupBy(line => childLevel switch
         {
             2 => (Code: line.GeneralCode, Name: line.GeneralName),
             3 => (Code: line.SubsidiaryCode, Name: line.SubsidiaryName),
-            4 => (Code: line.DetailedCode ?? line.SubsidiaryCode, Name: line.DetailedName ?? line.SubsidiaryName),
-            5 => (Code: line.FloatingCode ?? line.SubsidiaryCode, Name: line.FloatingName ?? line.SubsidiaryName),
+            4 => (Code: line.DetailedCode ?? "(بدون تفصیلی)", Name: line.DetailedName ?? "(بدون حساب تفصیلی)"),
+            5 => (Code: line.FloatingCode ?? "(بدون شناور)", Name: line.FloatingName ?? "(بدون شناور)"),
             _ => (Code: line.SubsidiaryCode, Name: line.SubsidiaryName),
         });
 
@@ -418,7 +421,7 @@ public sealed class AccountReviewService : IAccountReviewService
                     Source = string.Join("، ", g.Select(x => GetSourceName(x.JournalCode, x.JournalName)).Distinct()),
                     SourceCode = string.Join(",", g.Select(x => x.JournalCode).Distinct()),
                     Path = BuildAccountPath(g.Key.Code ?? "", childLevel),
-                    HasChildren = childLevel < 6,
+                    HasChildren = childLevel < 4,
                 };
             })
             .OrderBy(r => r.Code)

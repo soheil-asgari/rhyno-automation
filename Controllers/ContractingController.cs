@@ -195,7 +195,9 @@ public class ContractingController : Controller
             GoodPerformanceRetentionRate = 10.0m,
             VatRate = 10.0m,
             AdvancePaymentRate = 20.0m,
-            Status = ContractingProjectStatus.Draft
+            // قرارداد جدید به‌صورت پیش‌فرض فعال ثبت می‌شود؛ کاربر می‌تواند
+            // در صورت نیاز «پیش‌نویس» را از فرم انتخاب کند.
+            Status = ContractingProjectStatus.Active
         };
 
         return View(model);
@@ -214,6 +216,27 @@ public class ContractingController : Controller
         dto.LandHandoverDate = ContractingDateHelper.ParseJalaliDate(dto.LandHandoverDateShamsi) ?? dto.LandHandoverDate;
         dto.InitialEndDate = ContractingDateHelper.ParseJalaliDate(dto.InitialEndDateShamsi) ?? dto.InitialEndDate;
         dto.CreatedByUserId = GetCurrentUserId();
+
+        // اگر تاریخ پایان اولیه وارد نشده ولی مدت اولیه (روز) مشخص است،
+        // تاریخ پایان را از تاریخ شروع (ابلاغ/تحویل زمین) + مدت محاسبه کن
+        // تا «روزهای باقیمانده» در گرید صفر نشود.
+        if (!dto.InitialEndDate.HasValue && dto.InitialDurationDays.HasValue && dto.InitialDurationDays.Value > 0)
+        {
+            var startBase = dto.SignDate ?? dto.LandHandoverDate;
+            if (startBase.HasValue)
+            {
+                dto.InitialEndDate = startBase.Value.AddDays(dto.InitialDurationDays.Value);
+            }
+        }
+
+        // اگر مدت اولیه خالی ولی هر دو تاریخ موجود است، مدت را محاسبه کن.
+        if ((!dto.InitialDurationDays.HasValue || dto.InitialDurationDays.Value <= 0)
+            && dto.InitialEndDate.HasValue && (dto.SignDate ?? dto.LandHandoverDate).HasValue)
+        {
+            var startBase = (dto.SignDate ?? dto.LandHandoverDate)!.Value;
+            var days = (int)Math.Round((dto.InitialEndDate.Value.Date - startBase.Date).TotalDays);
+            if (days > 0) dto.InitialDurationDays = days;
+        }
 
         if (string.IsNullOrWhiteSpace(dto.ContractNumber) || string.IsNullOrWhiteSpace(dto.Title))
         {
@@ -326,6 +349,24 @@ public class ContractingController : Controller
         dto.LandHandoverDate = ContractingDateHelper.ParseJalaliDate(dto.LandHandoverDateShamsi) ?? dto.LandHandoverDate;
         dto.InitialEndDate = ContractingDateHelper.ParseJalaliDate(dto.InitialEndDateShamsi) ?? dto.InitialEndDate;
         dto.ClearanceDate = ContractingDateHelper.ParseJalaliDate(dto.ClearanceDateShamsi) ?? dto.ClearanceDate;
+
+        // همان منطق Create: استخراج تاریخ پایان یا مدت از یکدیگر تا «روزهای باقیمانده» درست باشد.
+        if (!dto.InitialEndDate.HasValue && dto.InitialDurationDays.HasValue && dto.InitialDurationDays.Value > 0)
+        {
+            var startBase = dto.SignDate ?? dto.LandHandoverDate;
+            if (startBase.HasValue)
+            {
+                dto.InitialEndDate = startBase.Value.AddDays(dto.InitialDurationDays.Value);
+            }
+        }
+
+        if ((!dto.InitialDurationDays.HasValue || dto.InitialDurationDays.Value <= 0)
+            && dto.InitialEndDate.HasValue && (dto.SignDate ?? dto.LandHandoverDate).HasValue)
+        {
+            var startBase = (dto.SignDate ?? dto.LandHandoverDate)!.Value;
+            var days = (int)Math.Round((dto.InitialEndDate.Value.Date - startBase.Date).TotalDays);
+            if (days > 0) dto.InitialDurationDays = days;
+        }
 
         if (!ModelState.IsValid)
         {
@@ -440,20 +481,43 @@ public class ContractingController : Controller
             var contract = await _contractingService.GetContractByIdAsync(id, ct);
             if (contract == null)
             {
-                return NotFound("قرارداد پیمانکاری مورد نظر یافت نشد.");
+                return NotFound(new { success = false, message = "قرارداد پیمانکاری مورد نظر یافت نشد." });
             }
 
             var fileBytes = await _excelExportService.ExportInsuranceCardexAsync(id, ct);
+            if (fileBytes == null || fileBytes.Length == 0)
+            {
+                _logger.LogWarning("Insurance cardex export produced an empty file for contract {ContractId}", id);
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new { success = false, message = "فایل اکسل تولیدشده خالی است. لطفاً داده‌های پیمان را بررسی کنید." });
+            }
+
             var safeRowCode = string.IsNullOrWhiteSpace(contract.ContractRowCode) ? "Row" : contract.ContractRowCode;
+            // Strip any character that is illegal in an HTTP header / filename.
+            safeRowCode = string.Join("_", safeRowCode.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
+            if (string.IsNullOrWhiteSpace(safeRowCode)) safeRowCode = "Row";
+
             var fileName = $"InsuranceCardex_{safeRowCode}_{DateTime.UtcNow:yyyyMMdd}.xlsx";
 
-            return File(fileBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+            // Explicit Content-Disposition with RFC 5987 filename* so Persian/Unicode
+            // names survive, and so the browser treats the response as an attachment.
+            Response.Headers["Content-Disposition"] =
+                $"attachment; filename=\"{fileName}\"; filename*=UTF-8''{Uri.EscapeDataString(fileName)}";
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+
+            return File(fileBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error exporting insurance cardex for contract {ContractId}", id);
-            TempData["ErrorMessage"] = "خطا در استخراج اکسل کاردکس: " + ex.Message;
-            return RedirectToAction(nameof(Details), new { id });
+            // Return a machine-readable error so the client shows a toast instead of
+            // hanging on a stuck "در حال بارگذاری..." tab or downloading a broken file.
+            return StatusCode(StatusCodes.Status500InternalServerError, new
+            {
+                success = false,
+                message = "خطا در استخراج اکسل کاردکس: " + ex.Message
+            });
         }
     }
 
@@ -685,12 +749,35 @@ public class ContractingController : Controller
                 });
             }
 
+            // خلاصه به‌روز اعتبار و وضعیت سلامت پس از ثبت، جهت به‌روزرسانی آنی KPI و نوار سقف
+            ContractInsuranceCreditSummaryDto? creditSummary = null;
+            try
+            {
+                creditSummary = await _insuranceCreditService.GetCreditSummaryAsync(dto.ConstructionContractId, ct);
+            }
+            catch (Exception summaryEx)
+            {
+                _logger.LogWarning(summaryEx, "Could not refresh credit summary after saving insurance entry for contract {ContractId}", dto.ConstructionContractId);
+            }
+
             return Json(new
             {
                 success = result.Success,
                 message = result.Message ?? "ردیف بیمه با موفقیت ثبت شد.",
                 data = result.Entry,
-                validationResult = result.ValidationResult
+                validationResult = result.ValidationResult,
+                creditSummary,
+                health = creditSummary == null ? null : new
+                {
+                    status = creditSummary.HealthStatus,
+                    title = creditSummary.HealthStatusTitle,
+                    usagePercent = creditSummary.RialUsagePercent,
+                    isOverrun = creditSummary.IsOverrun,
+                    overrunAmount = creditSummary.OverrunAmount,
+                    totalCeiling = creditSummary.TotalInsuranceCeiling,
+                    totalUsed = creditSummary.TotalUsedInsurance,
+                    remainingCredit = creditSummary.RemainingRialCredit
+                }
             });
         }
         catch (Exception ex)
@@ -747,7 +834,25 @@ public class ContractingController : Controller
             }
 
             var clause = await _contractingService.AddClauseAsync(dto, ct);
-            return Json(new { success = true, data = clause, message = "ماده پیمان با موفقیت ثبت شد." });
+            return Json(new
+            {
+                success = true,
+                data = new
+                {
+                    id = clause.Id,
+                    constructionContractId = clause.ConstructionContractId,
+                    clauseNumber = clause.ClauseNumber,
+                    title = clause.Title,
+                    category = clause.Category,
+                    fullText = clause.FullText,
+                    obligationOwner = clause.ObligationOwner,
+                    dueDate = clause.DueDate,
+                    status = clause.Status,
+                    complianceNotes = clause.ComplianceNotes,
+                    sortOrder = clause.SortOrder
+                },
+                message = "ماده پیمان با موفقیت ثبت شد."
+            });
         }
         catch (Exception ex)
         {
@@ -833,7 +938,21 @@ public class ContractingController : Controller
             return Json(new
             {
                 success = true,
-                data = amendment,
+                data = new
+                {
+                    id = amendment.Id,
+                    constructionContractId = amendment.ConstructionContractId,
+                    amendmentNumber = amendment.AmendmentNumber,
+                    title = amendment.Title,
+                    type = amendment.Type,
+                    signDate = amendment.SignDate,
+                    amountDelta = amendment.AmountDelta,
+                    durationDeltaDays = amendment.DurationDeltaDays,
+                    newEffectiveEndDate = amendment.NewEffectiveEndDate,
+                    isApproved = amendment.IsApproved,
+                    attachmentPath = amendment.AttachmentPath,
+                    description = amendment.Description
+                },
                 contract = updatedContract,
                 creditSummary,
                 message = "الحاقیه با موفقیت ثبت شد و محاسبات مالی پیمان به‌روز گردید."
@@ -889,7 +1008,25 @@ public class ContractingController : Controller
             }
 
             var guarantee = await _contractingService.AddGuaranteeAsync(dto, ct);
-            return Json(new { success = true, data = guarantee, message = "ضمانت‌نامه با موفقیت ثبت شد." });
+            return Json(new
+            {
+                success = true,
+                data = new
+                {
+                    id = guarantee.Id,
+                    constructionContractId = guarantee.ConstructionContractId,
+                    guaranteeType = guarantee.GuaranteeType,
+                    bankName = guarantee.BankName,
+                    guaranteeNumber = guarantee.GuaranteeNumber,
+                    amount = guarantee.Amount,
+                    issueDate = guarantee.IssueDate,
+                    expiryDate = guarantee.ExpiryDate,
+                    status = guarantee.Status,
+                    attachmentPath = guarantee.AttachmentPath,
+                    notes = guarantee.Notes
+                },
+                message = "ضمانت‌نامه با موفقیت ثبت شد."
+            });
         }
         catch (Exception ex)
         {
@@ -964,7 +1101,34 @@ public class ContractingController : Controller
             dto.RahkaranVoucherDate = ContractingDateHelper.ParseJalaliDate(dto.RahkaranVoucherDateShamsi) ?? dto.RahkaranVoucherDate;
 
             var statement = await _contractingService.CreateManualProgressStatementAsync(dto, ct);
-            return Json(new { success = true, data = statement, message = "صورت‌وضعیت دستی با موفقیت ثبت و مغایرت‌یابی شد." });
+            return Json(new
+            {
+                success = true,
+                data = new
+                {
+                    id = statement.Id,
+                    constructionContractId = statement.ConstructionContractId,
+                    sourceSystem = statement.SourceSystem,
+                    statementNumber = statement.StatementNumber,
+                    statementType = statement.StatementType,
+                    statementDate = statement.StatementDate,
+                    grossCumulativeAmount = statement.GrossCumulativeAmount,
+                    currentPeriodGrossAmount = statement.CurrentPeriodGrossAmount,
+                    approvedAmount = statement.ApprovedAmount,
+                    retentionDeductionAmount = statement.RetentionDeductionAmount,
+                    employerInsuranceWithheldAmount = statement.EmployerInsuranceWithheldAmount,
+                    advanceAmortizationAmount = statement.AdvanceAmortizationAmount,
+                    taxOrOtherDeductions = statement.TaxOrOtherDeductions,
+                    vatAmount = statement.VatAmount,
+                    netPayableAmount = statement.NetPayableAmount,
+                    rahkaranVoucherNumber = statement.RahkaranVoucherNumber,
+                    rahkaranVoucherDate = statement.RahkaranVoucherDate,
+                    hasDiscrepancy = statement.HasDiscrepancy,
+                    discrepancyNotes = statement.DiscrepancyNotes,
+                    createdAtUtc = statement.CreatedAtUtc
+                },
+                message = "صورت‌وضعیت دستی با موفقیت ثبت و مغایرت‌یابی شد."
+            });
         }
         catch (Exception ex)
         {
@@ -1063,7 +1227,25 @@ public class ContractingController : Controller
             }
 
             var sub = await _contractingService.AddAlertSubscriptionAsync(dto, ct);
-            return Json(new { success = true, data = sub, message = "اشتراک هشدار با موفقیت ثبت گردید." });
+            return Json(new
+            {
+                success = true,
+                data = new
+                {
+                    id = sub.Id,
+                    constructionContractId = sub.ConstructionContractId,
+                    userId = sub.UserId,
+                    recipientFullName = sub.RecipientFullName,
+                    mobileNumber = sub.MobileNumber,
+                    channel = sub.Channel,
+                    rialWarningThresholdsCsv = sub.RialWarningThresholdsCsv,
+                    daysWarningThresholdsCsv = sub.DaysWarningThresholdsCsv,
+                    notifyOnOverrun = sub.NotifyOnOverrun,
+                    isActive = sub.IsActive,
+                    createdAtUtc = sub.CreatedAtUtc
+                },
+                message = "اشتراک هشدار با موفقیت ثبت گردید."
+            });
         }
         catch (Exception ex)
         {

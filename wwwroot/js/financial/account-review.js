@@ -209,8 +209,13 @@
 
     function drillDown(code, name) {
         state.drillHistory.push({ level: state.level, code: state.selectedCode, name: state.selectedName });
+        state.level = Math.min(state.level + 1, 9);
+        state.levelName = levelNames[state.level] || 'حساب';
         state.selectedCode = code;
         state.selectedName = name;
+        qsa('.ar-level').forEach(b => {
+            b.classList.toggle('active', Number(b.dataset.level) === state.level);
+        });
         fetchData();
     }
 
@@ -234,9 +239,12 @@
 
         try {
             const qs = buildQuery();
+            // Children endpoint expects the PARENT level (request.Level is used to
+            // pick the parent-side filter and derives childLevel = level + 1).
+            const drillLevel = state.selectedCode ? Math.max(state.level - 1, 1) : state.level;
             const url = state.selectedCode
-                ? `/AccountReview/Children?parentCode=${encodeURIComponent(state.selectedCode)}&${qs}`
-                : `/AccountReview/Data?${qs}`;
+                ? `/AccountReview/Children?parentCode=${encodeURIComponent(state.selectedCode)}&level=${drillLevel}&${qs}`
+                : `/AccountReview/Data?level=${state.level}&${qs}`;
 
             const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
             if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -305,48 +313,19 @@
         qsa('.ar-dropdown-menu').forEach(m => m.classList.add('ar-hidden'));
     }
 
-    async function showTransactions() {
+    function showTransactions() {
         const code = state.selectedCode;
         if (!code) return;
 
-        try {
-            const qs = new URLSearchParams();
-            qs.set('level', state.level);
-            qs.set('code', code);
-            qs.set('fromFiscalYear', getSafeVal('fromFiscalYear'));
-            qs.set('toFiscalYear', getSafeVal('toFiscalYear'));
-            qs.set('voucherTypes', getSelectedMulti('voucherTypeMenu').join(','));
+        const qs = new URLSearchParams();
+        qs.set('level', state.level);
+        qs.set('code', code);
+        if (state.selectedName) qs.set('name', state.selectedName);
+        qs.set('fromFiscalYear', getSafeVal('fromFiscalYear'));
+        qs.set('toFiscalYear', getSafeVal('toFiscalYear'));
+        qs.set('voucherTypes', getSelectedMulti('voucherTypeMenu').join(','));
 
-            const res = await fetch(`/AccountReview/Transactions?${qs.toString()}`, {
-                headers: { 'Accept': 'application/json' }
-            });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const data = await res.json();
-
-            const tbody = $('txModalBody');
-            tbody.innerHTML = '';
-            if (!data || !data.length) {
-                tbody.innerHTML = '<tr class="ar-empty"><td colspan="7">گردشی برای این حساب یافت نشد.</td></tr>';
-            } else {
-                data.forEach(tx => {
-                    const tr = document.createElement('tr');
-                    const balance = (tx.debit || 0) - (tx.credit || 0);
-                    tr.innerHTML = `
-                        <td>${tx.voucherNumber || ''}</td>
-                        <td>${tx.voucherDate || ''}</td>
-                        <td>${tx.description || ''}</td>
-                        <td>${tx.journalType || ''}</td>
-                        <td class="ar-num">${formatNumber(tx.debit)}</td>
-                        <td class="ar-num">${formatNumber(tx.credit)}</td>
-                        <td class="ar-num">${formatNumber(balance)}</td>
-                        <td>${tx.sourceModule || '—'}</td>`;
-                    tbody.appendChild(tr);
-                });
-            }
-            $('txModal').classList.remove('ar-hidden');
-        } catch (err) {
-            console.error('Error loading transactions:', err);
-        }
+        window.open(`/AccountReview/TransactionsPage?${qs.toString()}`, '_blank');
     }
 
     function printReport() {

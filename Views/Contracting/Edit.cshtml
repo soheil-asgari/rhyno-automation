@@ -71,7 +71,7 @@
                         <select asp-for="Status" class="cnt-select">
                             @foreach (var val in Enum.GetValues<ContractingProjectStatus>())
                             {
-                                <option value="@val">@val</option>
+                                <option value="@val" selected="@(Model.Status == val ? "selected" : null)">@val.ToPersianLabel()</option>
                             }
                         </select>
                     </div>

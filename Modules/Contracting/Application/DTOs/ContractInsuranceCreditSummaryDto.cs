@@ -53,17 +53,26 @@ public class ContractInsuranceCreditSummaryDto
     /// <summary>نام مستعار سقف ریالی مجاز بیمه</summary>
     public decimal TotalInsuranceCeilingAmount => TotalInsuranceCeiling;
 
+    /// <summary>نام مستعار سقف اعتبار ریالی بیمه (سازگاری با ویو کاک‌پیت)</summary>
+    public decimal TotalInsuranceCreditLimit => TotalInsuranceCeiling;
+
     /// <summary>مجموع حق بیمه ارسالی تاکنون (جمع ردیف‌های لیست ماهانه)</summary>
     public decimal TotalUsedInsurance { get; set; }
 
     /// <summary>نام مستعار مجموع حق بیمه ارسالی تاکنون</summary>
     public decimal TotalUsedInsuranceAmount => TotalUsedInsurance;
 
+    /// <summary>نام مستعار مبلغ بیمه مصرف‌شده</summary>
+    public decimal UsedInsuranceAmount => TotalUsedInsurance;
+
     /// <summary>مانده اعتبار ریالی بیمه</summary>
     public decimal RemainingRialCredit { get; set; }
 
     /// <summary>نام مستعار مانده اعتبار ریالی بیمه</summary>
     public decimal RemainingInsuranceCredit => RemainingRialCredit;
+
+    /// <summary>نام مستعار مانده اعتبار ریالی بیمه (TotalInsuranceCreditLimit - UsedInsuranceAmount)</summary>
+    public decimal RemainingInsuranceRial => TotalInsuranceCeiling - TotalUsedInsurance;
 
     /// <summary>درصد مصرف اعتبار ریالی بیمه (۰ الی ۱۰۰٪+)</summary>
     public decimal RialUsagePercent { get; set; }

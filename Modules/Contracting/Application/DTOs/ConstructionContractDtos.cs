@@ -15,7 +15,7 @@ public class CreateContractDto
     public string ContractRowCode { get; set; } = string.Empty;
     public string? RahkaranDetailCode { get; set; }
     public string? RahkaranContractCode { get; set; }
-    public ContractingProjectStatus Status { get; set; } = ContractingProjectStatus.Draft;
+    public ContractingProjectStatus Status { get; set; } = ContractingProjectStatus.Active;
 
     public DateTime? SignDate { get; set; }
     public string? SignDateShamsi { get; set; }

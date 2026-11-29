@@ -134,14 +134,22 @@
 
     // ── Jalali Date Duration Helper ─────────────────────────────────
     function setupDurationHelper() {
-        var startInput = document.getElementById('signDateShamsiInput') || document.getElementById('landHandoverDateShamsiInput');
-        var endInput = document.getElementById('initialEndDateShamsiInput');
-        var durationInput = document.getElementById('initialDurationDaysInput');
+        // Match the actual element IDs rendered by Create.cshtml.
+        var signInput = document.getElementById('signDateInput');
+        var landInput = document.getElementById('landHandoverDateInput');
+        var endInput = document.getElementById('endDateInput');
+        var durationInput = document.getElementById('durationInput');
 
         if (!durationInput) return;
 
+        function activeStart() {
+            var s = signInput && signInput.value.trim();
+            if (s) return s;
+            return landInput && landInput.value.trim();
+        }
+
         function tryCalculateDuration() {
-            var sVal = startInput ? startInput.value.trim() : '';
+            var sVal = activeStart() || '';
             var eVal = endInput ? endInput.value.trim() : '';
 
             if (sVal && eVal && sVal.length >= 8 && eVal.length >= 8) {
@@ -163,7 +171,8 @@
             }
         }
 
-        if (startInput) startInput.addEventListener('change', tryCalculateDuration);
+        if (signInput) signInput.addEventListener('change', tryCalculateDuration);
+        if (landInput) landInput.addEventListener('change', tryCalculateDuration);
         if (endInput) endInput.addEventListener('change', tryCalculateDuration);
     }
 
