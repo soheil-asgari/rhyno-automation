@@ -1,33 +1,53 @@
-@* Account hierarchy panel for the selected line. *@
+@* Account hierarchy + audit info panel for the selected line. *@
 <section class="acc-card acc-hierarchy-card" aria-labelledby="accHierarchyTitle">
     <header class="acc-card-head">
-        <h2 id="accHierarchyTitle"><i class="bi bi-diagram-3" aria-hidden="true"></i> سلسله‌مراتب حساب</h2>
+        <button type="button" class="acc-collapse-btn" data-collapse="accHierarchy" title="جمع/باز کردن">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <h2 id="accHierarchyTitle"><i class="bi bi-diagram-3" aria-hidden="true"></i> مشخصات حساب</h2>
     </header>
 
-    <dl class="acc-hierarchy">
-        <div class="acc-hierarchy-row">
-            <dt>گروه حساب</dt>
-            <dd data-hierarchy="group">—</dd>
-        </div>
-        <div class="acc-hierarchy-row">
-            <dt>حساب کل</dt>
-            <dd data-hierarchy="general">—</dd>
-        </div>
-        <div class="acc-hierarchy-row">
-            <dt>حساب معین</dt>
-            <dd data-hierarchy="subsidiary">—</dd>
-        </div>
-        <div class="acc-hierarchy-row">
-            <dt>عنوان سطح ۴</dt>
-            <dd data-hierarchy="level5">—</dd>
-        </div>
-        <div class="acc-hierarchy-row">
-            <dt>عنوان سطح ۵</dt>
-            <dd data-hierarchy="level6">—</dd>
-        </div>
-        <div class="acc-hierarchy-row">
-            <dt>عنوان سطح ۶</dt>
-            <dd data-hierarchy="level7">—</dd>
-        </div>
-    </dl>
+    <div class="acc-collapsible" data-collapse-body="accHierarchy">
+        <dl class="acc-hierarchy">
+            <div class="acc-hierarchy-row">
+                <dt>گروه حساب</dt>
+                <dd data-hierarchy="group">—</dd>
+            </div>
+            <div class="acc-hierarchy-row">
+                <dt>حساب کل</dt>
+                <dd data-hierarchy="general">—</dd>
+            </div>
+            <div class="acc-hierarchy-row">
+                <dt>حساب معین</dt>
+                <dd data-hierarchy="subsidiary">—</dd>
+            </div>
+            <div class="acc-hierarchy-row">
+                <dt>عنوان سطح ۴</dt>
+                <dd data-hierarchy="level5">—</dd>
+            </div>
+            <div class="acc-hierarchy-row">
+                <dt>عنوان سطح ۵</dt>
+                <dd data-hierarchy="level6">—</dd>
+            </div>
+            <div class="acc-hierarchy-row">
+                <dt>عنوان سطح ۶</dt>
+                <dd data-hierarchy="level7">—</dd>
+            </div>
+        </dl>
+
+        <dl class="acc-hierarchy acc-audit-info">
+            <div class="acc-hierarchy-row">
+                <dt>وضعیت سند</dt>
+                <dd data-doc-info="status">—</dd>
+            </div>
+            <div class="acc-hierarchy-row">
+                <dt>سال مالی</dt>
+                <dd data-doc-info="fiscalYear">—</dd>
+            </div>
+            <div class="acc-hierarchy-row">
+                <dt>آخرین تغییر دهنده</dt>
+                <dd data-doc-info="modifiedBy">—</dd>
+            </div>
+        </dl>
+    </div>
 </section>

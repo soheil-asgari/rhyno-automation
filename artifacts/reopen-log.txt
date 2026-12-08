@@ -1,0 +1,16 @@
+== after initial load (Create) ==
+grid: {'url': '/Finance/Vouchers/Create', 'docId': '', 'real': 2, 'fillers': 8, 'gridHtmlLen': 8820, 'status': 'سند خالی'}
+log: ['113 spy installed, readyState=loading', '145 DOMContentLoaded']
+== after Save (still on Edit/N, no reload) ==
+grid: {'url': '/Finance/Vouchers/Edit/43', 'docId': '', 'real': 3, 'fillers': 7, 'gridHtmlLen': 10253, 'status': 'تراز است'}
+api: ['GET /api/vouchers/journal-types -> 200', 'GET /api/vouchers/fiscal-years -> 200', 'GET /api/vouchers/defaults -> 200', 'GET /api/vouchers/account-tree -> 200', 'POST /api/vouchers/save -> 200', 'GET /api/vouchers/43 -> 200']
+== after page.reload() on http://localhost:5124/Finance/Vouchers/Edit/43 ==
+grid: {'url': '/Finance/Vouchers/Edit/43', 'docId': '43', 'real': 0, 'fillers': 0, 'gridHtmlLen': 0, 'status': 'تراز نیست'}
+api: ['GET /api/vouchers/fiscal-years -> 200', 'GET /api/vouchers/journal-types -> 200', 'GET /api/vouchers/43 -> 200']
+log: ['80 spy installed, readyState=loading', '153 DOMContentLoaded']
+direct GET /api/vouchers/43: {'status': 200, 'lines': 2, 'desc': 'reopen A', 'statusText': 'موقت'}
+== cold load of the edit URL in a fresh context ==
+grid: {'url': '/Finance/Vouchers/Edit/43', 'docId': '43', 'real': 3, 'fillers': 7, 'gridHtmlLen': 10253, 'status': 'تراز است'}
+log: ['105 spy installed, readyState=loading', '133 DOMContentLoaded']
+errors: []
+errors (main ctx): []

@@ -1,13 +1,23 @@
-@* Lines grid host + row action toolbar. The grid itself is rendered by JS. *@
+@* Lines grid host + row action toolbar. The grid (incl. its totals <tfoot>) is rendered by JS. *@
 <section class="acc-card acc-grid-card" aria-labelledby="accGridTitle">
     <header class="acc-card-head acc-grid-head">
-        <h2 id="accGridTitle">سطرهای سند</h2>
+        <h2 id="accGridTitle">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <span>سطرهای سند</span>
+        </h2>
         <div class="acc-grid-tools" role="toolbar" aria-label="ابزار سطرها">
             <button type="button" class="acc-btn acc-btn-sm acc-btn-success" data-action="addRow" title="سطر جدید (Insert)">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>سطر جدید</span>
             </button>
             <button type="button" class="acc-btn acc-btn-sm acc-btn-danger" data-action="deleteRow" title="حذف سطر (Ctrl+Delete)">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>حذف</span>
+            </button>
+            <span class="acc-toolbar-sep" aria-hidden="true"></span>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="moveUp" title="انتقال به بالا" aria-label="انتقال به بالا">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            </button>
+            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="moveDown" title="انتقال به پایین" aria-label="انتقال به پایین">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
             </button>
             <span class="acc-toolbar-sep" aria-hidden="true"></span>
             <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="copy" title="کپی سطر" aria-label="کپی">
@@ -21,13 +31,6 @@
             </button>
             <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="duplicate" title="تکثیر سطر (Ctrl+D)" aria-label="تکثیر">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="14" height="14" rx="1"/><path d="M4 16V4a1 1 0 0 1 1-1h12"/></svg>
-            </button>
-            <span class="acc-toolbar-sep" aria-hidden="true"></span>
-            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="moveUp" title="انتقال به بالا" aria-label="انتقال به بالا">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
-            </button>
-            <button type="button" class="acc-btn acc-btn-sm acc-btn-icon" data-action="moveDown" title="انتقال به پایین" aria-label="انتقال به پایین">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
             </button>
         </div>
     </header>

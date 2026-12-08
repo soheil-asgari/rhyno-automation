@@ -41,8 +41,15 @@
             voucherDate: '',
             issuer: '',
             journalTypeId: null,
+            fiscalYearId: null,
             referenceNo: '',
-            description: ''
+            description: '',
+            status: '',
+            statusText: '',
+            postingStatus: '',
+            isReversed: false,
+            isEditable: true,
+            lastModifiedBy: ''
         };
     }
 
@@ -122,7 +129,8 @@
             return state.lines.filter(function (l) { return l.id === id; })[0] || null;
         }
 
-        function addLine(afterId, overrides) {
+        /** silent=true appends a row without moving selection or flagging the document dirty. */
+        function addLine(afterId, overrides, silent) {
             var line = Object.assign(emptyLine(), overrides || {});
             if (afterId) {
                 var idx = state.lines.findIndex(function (l) { return l.id === afterId; });
@@ -130,9 +138,13 @@
             } else {
                 state.lines.push(line);
             }
-            state.selectedIds = [line.id];
-            state.activeLineId = line.id;
-            touch();
+            if (silent) {
+                emit();
+            } else {
+                state.selectedIds = [line.id];
+                state.activeLineId = line.id;
+                touch();
+            }
             return line;
         }
 

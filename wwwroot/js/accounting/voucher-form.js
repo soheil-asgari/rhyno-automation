@@ -106,9 +106,16 @@
             debit: qs('[data-total="debit"]', rootEl),
             credit: qs('[data-total="credit"]', rootEl),
             difference: qs('[data-total="difference"]', rootEl),
+            lineCount: qs('[data-total="lineCount"]', rootEl),
             status: qs('[data-total="status"]', rootEl),
             saveBtn: qs('[data-action="save"]', rootEl)
         };
+
+        function usedLines(state) {
+            return state.lines.filter(function (l) {
+                return Utils.parseAmount(l.debit) || Utils.parseAmount(l.credit);
+            });
+        }
 
         function renderTotals(state) {
             var totals = Utils.computeTotals(state.lines);
@@ -117,10 +124,16 @@
             if (totalsEls.difference) {
                 totalsEls.difference.textContent = Utils.formatAmountFa(Math.abs(totals.difference)) || '۰';
             }
+            if (totalsEls.lineCount) {
+                totalsEls.lineCount.textContent = Utils.toPersianDigits(usedLines(state).length);
+            }
             if (totalsEls.status) {
+                // Nothing entered yet: don't nag the user with a red "unbalanced".
+                var touched = totals.debit > 0 || totals.credit > 0;
                 totalsEls.status.classList.toggle('is-balanced', totals.isBalanced);
-                totalsEls.status.classList.toggle('is-unbalanced', !totals.isBalanced);
-                totalsEls.status.textContent = totals.isBalanced ? 'تراز است' : 'تراز نیست';
+                totalsEls.status.classList.toggle('is-unbalanced', touched && !totals.isBalanced);
+                totalsEls.status.classList.toggle('is-empty', !touched);
+                totalsEls.status.textContent = !touched ? 'سند خالی' : (totals.isBalanced ? 'تراز است' : 'تراز نیست');
             }
             if (totalsEls.saveBtn) {
                 // Stay clickable while unbalanced so the click explains what is wrong.
@@ -151,6 +164,43 @@
             set(hierarchyEls.level7, line.level7);
         }
 
+        // ── Document status / audit strip ───────────────────────────
+        var docInfoEls = {
+            status: qs('[data-doc-info="status"]', rootEl),
+            fiscalYear: qs('[data-doc-info="fiscalYear"]', rootEl),
+            modifiedBy: qs('[data-doc-info="modifiedBy"]', rootEl)
+        };
+        var docStatusBadge = qs('[data-doc-status]', rootEl);
+
+        function renderDocInfo(state) {
+            var doc = state.document;
+            function set(el, value) { if (el) el.textContent = value || '—'; }
+            set(docInfoEls.status, doc.statusText);
+            set(docInfoEls.modifiedBy, doc.lastModifiedBy);
+            var fyName = '';
+            (state.fiscalYears || []).forEach(function (f) {
+                if (String(f.id) === String(doc.fiscalYearId)) fyName = f.name;
+            });
+            set(docInfoEls.fiscalYear, fyName);
+
+            if (docStatusBadge) {
+                docStatusBadge.hidden = !doc.statusText;
+                docStatusBadge.textContent = doc.statusText || '';
+                docStatusBadge.className = 'acc-badge acc-status-' + (doc.status || 'draft').toLowerCase();
+            }
+
+            // Locked documents: disable mutating toolbar actions.
+            var locked = !!doc.id && !doc.isEditable;
+            ['save', 'saveAndNew', 'post', 'void'].forEach(function (name) {
+                qsa('[data-action="' + name + '"]', rootEl).forEach(function (btn) {
+                    btn.disabled = locked;
+                });
+            });
+            qsa('[data-action="reverse"]', rootEl).forEach(function (btn) {
+                btn.disabled = !(doc.id && String(doc.postingStatus || '').toLowerCase() === 'posted' && !doc.isReversed);
+            });
+        }
+
         // ── Grid ────────────────────────────────────────────────────
         var gridHost = qs('#documentLinesGrid', rootEl);
         if (gridHost) {
@@ -166,11 +216,21 @@
 
             // Keep read-only header inputs in sync
             var docNoEl = qs('[data-readonly="documentNo"]', rootEl);
-            if (docNoEl) docNoEl.value = state.document.documentNo || '[جدید]';
+            if (docNoEl) docNoEl.value = state.document.documentNo ? Utils.toPersianDigits(state.document.documentNo) : 'خودکار';
             var dailyEl = qs('[data-readonly="dailyNo"]', rootEl);
             if (dailyEl) dailyEl.value = state.document.dailyNo ? Utils.toPersianDigits(state.document.dailyNo) : 'خودکار';
             var issuerEl = qs('[data-readonly="issuer"]', rootEl);
             if (issuerEl) issuerEl.value = state.document.issuer || '';
+            var fyEl = qs('[data-readonly="fiscalYear"]');
+            if (fyEl) {
+                var fy = '';
+                (state.fiscalYears || []).forEach(function (f) {
+                    if (String(f.id) === String(state.document.fiscalYearId)) fy = f.name;
+                });
+                fyEl.value = fy;
+            }
+
+            renderDocInfo(state);
 
             if (fields.voucherDate && document.activeElement !== fields.voucherDate) fields.voucherDate.value = state.document.voucherDate || '';
             if (fields.referenceNo && document.activeElement !== fields.referenceNo) fields.referenceNo.value = state.document.referenceNo || '';
@@ -269,6 +329,8 @@
                     if (root.history && root.history.replaceState) {
                         root.history.replaceState({}, '', '/Finance/Vouchers/Edit/' + data.id);
                     }
+                    // Pull server-assigned numbers, status and audit fields.
+                    loadExisting(data.id);
                 }
             }).catch(function (err) {
                 store.setSaving(false);
@@ -411,10 +473,175 @@
             setTimeout(function () { try { w.print(); } catch (e) { /* already printing */ } }, 350);
         }
 
+        // ── Lifecycle actions (post / reverse / void / copy) ────────
+        function confirmDialog(message, severity) {
+            if (root.AppUI && typeof root.AppUI.confirm === 'function') {
+                return root.AppUI.confirm({ message: message, severity: severity || 'warning' });
+            }
+            return Promise.resolve(root.confirm(message));
+        }
+
+        function runAction(label, requestFn) {
+            if (store.getState().saving) return Promise.resolve();
+            store.setSaving(true);
+            return requestFn().then(function (data) {
+                store.setSaving(false);
+                toast(data && data.message ? data.message : label + ' با موفقیت انجام شد.', 'success');
+                var currentId = store.getState().document.id;
+                if (currentId) {
+                    loadExisting(currentId);
+                }
+            }).catch(function (err) {
+                store.setSaving(false);
+                toast(err.message || ('خطا در ' + label), 'danger');
+            });
+        }
+
+        function postVoucherAction() {
+            var doc = store.getState().document;
+            if (!doc.id) { toast('ابتدا سند را ذخیره کنید.', 'danger'); return; }
+            if (store.getState().dirty) {
+                save(false);
+                toast('تغییرات در حال ذخیره است؛ پس از اتمام، دوباره «ثبت قطعی» را بزنید.', 'info');
+                return;
+            }
+            confirmDialog('سند پس از ثبت قطعی قابل ویرایش نخواهد بود. ادامه می‌دهید؟', 'warning')
+                .then(function (ok) { if (ok) runAction('ثبت قطعی', function () { return Service.postDocument(doc.id); }); });
+        }
+
+        function reverseVoucherAction() {
+            var doc = store.getState().document;
+            if (!doc.id) { toast('ابتدا سند را ذخیره کنید.', 'danger'); return; }
+            confirmDialog('سند معکوس (با بدهی/بستانکاری معکوس) ایجاد شود؟', 'warning')
+                .then(function (ok) {
+                    if (!ok) return;
+                    runAction('ایجاد سند معکوس', function () { return Service.reverseDocument(doc.id, 'سند معکوس از فرم'); });
+                });
+        }
+
+        function voidVoucherAction() {
+            var doc = store.getState().document;
+            if (!doc.id) { toast('ابتدا سند را ذخیره کنید.', 'danger'); return; }
+            var reason = root.prompt('دلیل ابطال سند (اختیاری):', '');
+            if (reason === null) return;
+            confirmDialog('سند ابطال شود؟ این عملیات قابل برگشت نیست.', 'danger')
+                .then(function (ok) {
+                    if (!ok) return;
+                    runAction('ابطال سند', function () { return Service.voidDocument(doc.id, reason); });
+                });
+        }
+
+        function copyVoucherAction() {
+            var doc = store.getState().document;
+            if (!doc.id) { toast('ابتدا سند را ذخیره کنید.', 'danger'); return; }
+            runAction('کپی سند', function () {
+                return Service.copyDocument(doc.id).then(function (data) {
+                    if (!data || !data.id) return data;
+                    if (root.history && root.history.replaceState) {
+                        root.history.replaceState({}, '', '/Finance/Vouchers/Edit/' + data.id);
+                    }
+                    return Service.getDocument(data.id).then(function (full) {
+                        applyLoadedDocument(full);
+                        return { message: 'سند کپی شد. شماره: ' + (data.voucherNo || data.id) };
+                    });
+                });
+            });
+        }
+
+        // ── Attachments tab ─────────────────────────────────────────
+        var attachEls = {
+            fileInput: qs('#accAttachFile', rootEl),
+            list: qs('[data-attach-list]', rootEl),
+            empty: qs('[data-attach-empty]', rootEl),
+            alert: qs('[data-attach-alert]', rootEl),
+            count: qs('[data-attach-count]', rootEl)
+        };
+
+        function formatFileSize(bytes) {
+            var b = Number(bytes) || 0;
+            if (b < 1024) return Utils.toPersianDigits(b) + ' بایت';
+            if (b < 1024 * 1024) return Utils.toPersianDigits((b / 1024).toFixed(1)) + ' KB';
+            return Utils.toPersianDigits((b / 1024 / 1024).toFixed(1)) + ' MB';
+        }
+
+        function loadAttachments() {
+            var doc = store.getState().document;
+            if (!doc.id) {
+                if (attachEls.list) attachEls.list.innerHTML = '';
+                if (attachEls.empty) attachEls.empty.textContent = 'پیوستی ثبت نشده است. برای افزودن، ابتدا سند را ذخیره کنید.';
+                if (attachEls.empty) attachEls.empty.hidden = false;
+                if (attachEls.count) attachEls.count.textContent = '۰ پیوست';
+                return;
+            }
+            Service.getAttachments(doc.id).then(function (items) {
+                items = items || [];
+                if (attachEls.count) attachEls.count.textContent = Utils.toPersianDigits(items.length) + ' پیوست';
+                if (attachEls.empty) attachEls.empty.hidden = items.length > 0;
+                if (!attachEls.list) return;
+                attachEls.list.innerHTML = items.map(function (a) {
+                    return '<li>' +
+                        '<a href="/DocumentArchive/Download/' + Utils.escapeHtml(a.id) + '" target="_blank" rel="noopener">' +
+                        Utils.escapeHtml(a.title || a.fileName) + '</a>' +
+                        '<span>' + formatFileSize(a.fileSize) + '</span>' +
+                        '</li>';
+                }).join('');
+            }).catch(function (err) {
+                if (attachEls.alert) { attachEls.alert.hidden = false; attachEls.alert.textContent = err.message; }
+            });
+        }
+
+        function uploadAttachment(file) {
+            var doc = store.getState().document;
+            if (!doc.id) {
+                if (attachEls.alert) {
+                    attachEls.alert.hidden = false;
+                    attachEls.alert.textContent = 'برای افزودن پیوست ابتدا سند را ذخیره کنید.';
+                }
+                return;
+            }
+            if (attachEls.alert) attachEls.alert.hidden = true;
+            Service.uploadAttachment(doc.id, file).then(function (data) {
+                toast(data.message || 'پیوست ثبت شد.', 'success');
+                loadAttachments();
+            }).catch(function (err) {
+                if (attachEls.alert) { attachEls.alert.hidden = false; attachEls.alert.textContent = err.message; }
+            });
+        }
+
+        if (attachEls.fileInput) {
+            attachEls.fileInput.addEventListener('change', function () {
+                var file = attachEls.fileInput.files && attachEls.fileInput.files[0];
+                if (file) uploadAttachment(file);
+                attachEls.fileInput.value = '';
+            });
+        }
+
+        // ── Collapsible sections ────────────────────────────────────
+        qsa('[data-collapse]', rootEl).forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var body = qs('[data-collapse-body="' + btn.getAttribute('data-collapse') + '"]', rootEl);
+                if (!body) return;
+                body.hidden = !body.hidden;
+                btn.classList.toggle('is-collapsed', body.hidden);
+            });
+        });
+
+        // ── Docked panels (open ledger / list in workspace tabs) ────
+        qsa('[data-dock]', rootEl).forEach(function (dock) {
+            dock.addEventListener('click', function () {
+                var url = dock.getAttribute('data-dock') === 'ledger' ? '/Finance/Ledger' : '/Finance/Vouchers';
+                openTab(url, dock.textContent.trim(), 'bi-journal-text');
+            });
+        });
+
         bindAction('save', function () { save(false); });
         bindAction('saveAndNew', function () { save(true); });
         bindAction('reset', resetForm);
         bindAction('print', printVoucher);
+        bindAction('post', postVoucherAction);
+        bindAction('reverse', reverseVoucherAction);
+        bindAction('void', voidVoucherAction);
+        bindAction('copyDoc', copyVoucherAction);
         bindAction('addRow', function () { if (grid) grid.addRow(); });
         bindAction('deleteRow', function () { if (grid) grid.deleteRows(); });
         bindAction('moveUp', function () { if (grid) grid.moveUp(); });
@@ -432,10 +659,20 @@
             toast('Enter: سطر بعدی • Insert: سطر جدید • Ctrl+D: تکثیر • Ctrl+C/V: کپی/چسباندن', 'info');
         });
 
+        function openTab(url, title, icon) {
+            var tabManager = root.RhynoTabs || (root.parent && root.parent.RhynoTabs) || (root.top && root.top.RhynoTabs);
+            if (tabManager && typeof tabManager.open === 'function') {
+                tabManager.open(url, title, icon);
+            } else {
+                root.location.href = url;
+            }
+        }
+
         // Sub-tabs
         qsa('[data-tab]', rootEl).forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var target = btn.getAttribute('data-tab');
+                if (target === 'notes') loadAttachments();
                 qsa('[data-tab]', rootEl).forEach(function (b) {
                     b.classList.toggle('is-active', b === btn);
                     b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
@@ -468,6 +705,45 @@
             });
         }
 
+        function applyLoadedDocument(data) {
+            var lines = (data.lines || []).map(function (l) {
+                return {
+                    id: Utils.uid('line'),
+                    subsidiaryAccountId: l.subsidiaryAccountId,
+                    accountCode: l.subsidiaryCode || '',
+                    accountName: l.subsidiaryName || '',
+                    groupCode: l.groupCode || '',
+                    groupName: l.groupName || '',
+                    generalCode: l.generalCode || '',
+                    generalName: l.generalName || '',
+                    floatingDetailAccountId: l.floatingDetailAccountId,
+                    floatingCode: l.floatingCode || '',
+                    floatingName: l.floatingName || '',
+                    description: l.narration || '',
+                    debit: l.debitAmount ? Utils.formatAmount(l.debitAmount) : '',
+                    credit: l.creditAmount ? Utils.formatAmount(l.creditAmount) : ''
+                };
+            });
+            store.loadDocument({
+                id: data.id,
+                documentNo: data.voucherNo,
+                dailyNo: data.sequenceNumber,
+                voucherDate: data.voucherDate,
+                issuer: data.issuedBy,
+                journalTypeId: data.journalTypeId,
+                fiscalYearId: data.fiscalYearId,
+                referenceNo: data.referenceNo,
+                description: data.description,
+                status: data.status,
+                statusText: data.statusText,
+                postingStatus: data.postingStatus,
+                isReversed: !!data.isReversed,
+                isEditable: data.isEditable,
+                lastModifiedBy: data.lastModifiedBy
+            }, lines);
+            if (fields.journalTypeId) fields.journalTypeId.value = String(data.journalTypeId || '');
+        }
+
         function loadJournalTypes() {
             Service.getJournalTypes().then(function (list) {
                 store.setJournalTypes(list);
@@ -496,35 +772,7 @@
 
         function loadExisting(id) {
             Service.getDocument(id).then(function (data) {
-                var lines = (data.lines || []).map(function (l) {
-                    return {
-                        id: Utils.uid('line'),
-                        subsidiaryAccountId: l.subsidiaryAccountId,
-                        accountCode: l.subsidiaryCode || '',
-                        accountName: l.subsidiaryName || '',
-                        groupCode: l.groupCode || '',
-                        groupName: l.groupName || '',
-                        generalCode: l.generalCode || '',
-                        generalName: l.generalName || '',
-                        floatingDetailAccountId: l.floatingDetailAccountId,
-                        floatingCode: l.floatingCode || '',
-                        floatingName: l.floatingName || '',
-                        description: l.narration || '',
-                        debit: l.debitAmount ? Utils.formatAmount(l.debitAmount) : '',
-                        credit: l.creditAmount ? Utils.formatAmount(l.creditAmount) : ''
-                    };
-                });
-                store.loadDocument({
-                    id: data.id,
-                    documentNo: data.voucherNo,
-                    dailyNo: data.sequenceNumber,
-                    voucherDate: data.voucherDate,
-                    issuer: data.issuedBy,
-                    journalTypeId: data.journalTypeId,
-                    referenceNo: data.referenceNo,
-                    description: data.description
-                }, lines);
-                if (fields.journalTypeId) fields.journalTypeId.value = String(data.journalTypeId || '');
+                applyLoadedDocument(data);
                 renderHierarchy(store.getState().activeLineId);
             }).catch(function (err) {
                 toast(err.message || 'خطا در بارگذاری سند', 'danger');
@@ -532,6 +780,9 @@
         }
 
         loadJournalTypes();
+        Service.getFiscalYears().then(function (list) {
+            store.setFiscalYears(list || []);
+        }).catch(function () { /* fiscal years are informational only */ });
         if (documentId) {
             loadExisting(documentId);
         } else {

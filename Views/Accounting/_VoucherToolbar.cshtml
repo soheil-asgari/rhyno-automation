@@ -1,31 +1,48 @@
-@* Toolbar with grouped, tooltip-labelled actions. *@
+@* Toolbar with grouped, tooltip-labelled actions (Rahkaran ribbon style). *@
 <header class="acc-toolbar" role="toolbar" aria-label="نوار ابزار سند">
     <div class="acc-toolbar-group">
-        <button type="button" class="acc-btn acc-btn-icon" data-action="help" title="راهنمای کلیدها" aria-label="راهنما">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <button type="button" class="acc-btn acc-btn-primary" data-action="save" title="ذخیره سند (Ctrl+S)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <span>ذخیره</span>
         </button>
-        <button type="button" class="acc-btn acc-btn-icon" data-action="bookmark" title="نشانه‌گذاری سند" aria-label="نشانه‌گذاری">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        <button type="button" class="acc-btn" data-action="saveAndNew" title="ذخیره و سند جدید">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/><line x1="15" y1="16" x2="21" y2="16"/><line x1="18" y1="13" x2="18" y2="19"/></svg>
+            <span>ذخیره و جدید</span>
         </button>
-        <button type="button" class="acc-btn acc-btn-icon" data-action="print" title="چاپ سند" aria-label="چاپ سند">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        <button type="button" class="acc-btn" data-action="post" title="ثبت قطعی سند">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>ثبت قطعی</span>
         </button>
     </div>
 
     <span class="acc-toolbar-sep" aria-hidden="true"></span>
 
     <div class="acc-toolbar-group">
-        <button type="button" class="acc-btn" data-action="reset" title="بازنشانی / لغو تغییرات">
+        <button type="button" class="acc-btn" data-action="copyDoc" title="کپی سند">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>کپی</span>
+        </button>
+        <button type="button" class="acc-btn" data-action="reverse" title="ایجاد سند معکوس">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.5 9A9 9 0 0 0 5.6 5.6L1 10m22 4l-4.6 4.4A9 9 0 0 1 3.5 15"/></svg>
+            <span>سند معکوس</span>
+        </button>
+        <button type="button" class="acc-btn" data-action="void" title="ابطال سند">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>
+            <span>ابطال</span>
+        </button>
+    </div>
+
+    <span class="acc-toolbar-sep" aria-hidden="true"></span>
+
+    <div class="acc-toolbar-group">
+        <button type="button" class="acc-btn acc-btn-icon" data-action="print" title="چاپ سند" aria-label="چاپ سند">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        </button>
+        <button type="button" class="acc-btn acc-btn-icon" data-action="reset" title="بازنشانی / لغو تغییرات" aria-label="بازنشانی">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="1 4 1 10 7 10"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/></svg>
-            <span>بازنشانی</span>
         </button>
-        <button type="button" class="acc-btn" data-action="saveAndNew" title="ذخیره و سند جدید">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            <span>ذخیره و جدید</span>
-        </button>
-        <button type="button" class="acc-btn acc-btn-primary" data-action="save" title="ذخیره سند (Ctrl+S)">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            <span>ذخیره</span>
+        <button type="button" class="acc-btn acc-btn-icon" data-action="help" title="راهنمای کلیدها" aria-label="راهنما">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         </button>
     </div>
 </header>

@@ -19,6 +19,7 @@
 
     var COLUMNS = [
         { key: 'index', label: '#', cls: 'col-index', editable: false },
+        { key: 'select', label: '', cls: 'col-select', editable: false },
         { key: 'account', label: 'کد معین', cls: 'col-account', editable: true },
         { key: 'level5', label: 'سطح ۴ (تفصیلی)', cls: 'col-l5', editable: true },
         { key: 'level6', label: 'سطح ۵', cls: 'col-l6', editable: true },
@@ -47,11 +48,23 @@
             }).join('') +
             '    </tr></thead>' +
             '    <tbody></tbody>' +
+            '    <tfoot><tr>' +
+            COLUMNS.map(function (c) {
+                // Same data-col as the header/body cells so column alignment is measurable.
+                var attrs = ' data-col="' + c.key + '"' +
+                    (c.key === 'debit' ? ' data-rowtotal="debit"' :
+                     c.key === 'credit' ? ' data-rowtotal="credit"' :
+                     c.key === 'account' ? ' data-rowlabel' : '');
+                return '<td class="' + c.cls + '"' + attrs + '></td>';
+            }).join('') +
+            '    </tr></tfoot>' +
             '  </table>' +
             '</div>';
 
         var scrollEl = host.querySelector('.dg-scroll');
         var tbody = host.querySelector('tbody');
+        var labelCell = host.querySelector('[data-rowlabel]');
+        if (labelCell) labelCell.textContent = 'جمع';
         var rowMap = {};      // lineId -> { tr, cells }
         var pickers = {};     // lineId -> accountPicker
         var detailPickers = {}; // lineId -> floating detail picker
@@ -137,6 +150,45 @@
             applyWidths(JSON.parse(root.localStorage.getItem(STORAGE_KEY) || 'null'));
         } catch (e) { /* storage unavailable */ }
 
+        var rowTotalEls = {
+            debit: host.querySelector('tfoot [data-rowtotal="debit"]'),
+            credit: host.querySelector('tfoot [data-rowtotal="credit"]')
+        };
+
+        var ensuringBlank = false;
+
+        /**
+         * Rahkaran-style grid: always leave one blank trailing row. As soon as the
+         * user picks an account or enters an amount on it, another blank row
+         * appears underneath, so there is never a dead end at the bottom.
+         *
+         * "Used" means the row has an account or an amount — data the user
+         * actually entered. Never key it off the description, or any other value
+         * this function seeds into the new row: a self-fulfilling check here
+         * loops forever (emit → reconcile → addLine → emit …) and freezes the tab.
+         * The row it adds is deliberately empty for the same reason.
+         */
+        function ensureTrailingBlankRow() {
+            // reconcile() runs on every store emit, and addLine() emits. Guard
+            // against re-entry so a future mistake here can only ever cost one
+            // extra row, never hang the page.
+            if (ensuringBlank) return;
+            ensuringBlank = true;
+            try {
+                var state = store.getState();
+                var last = state.lines[state.lines.length - 1];
+                var used = last && (last.subsidiaryAccountId || last.accountCode ||
+                    Utils.parseAmount(last.debit) || Utils.parseAmount(last.credit));
+                if (!used) return;
+                // Truly empty: this row was not requested by the user, so it must not
+                // carry the document description — otherwise every saved voucher shows
+                // a phantom third article that repeats the header text.
+                store.addLine(null, null, true);
+            } finally {
+                ensuringBlank = false;
+            }
+        }
+
         function cellClass(col, line) {
             var cls = 'dg-cell ' + col.cls;
             if (col.key === 'debit' || col.key === 'credit') cls += ' dg-num';
@@ -157,6 +209,14 @@
 
                 if (col.key === 'index') {
                     td.innerHTML = '<span class="dg-index"></span>';
+                } else if (col.key === 'select') {
+                    td.innerHTML = '<input type="checkbox" class="dg-select" aria-label="انتخاب سطر" tabindex="-1">';
+                    td.querySelector('.dg-select').addEventListener('click', function (e) {
+                        // Selection is handled by the row mousedown; keep the box in sync only.
+                        e.stopPropagation();
+                        store.selectLine(line.id, e.shiftKey || e.ctrlKey || e.metaKey);
+                        onHierarchyChange(line.id);
+                    });
                 } else if (col.key === 'account') {
                     td.classList.add('dg-account-cell');
                     var pickerHost = document.createElement('div');
@@ -180,6 +240,7 @@
                                 floatingName: changed ? '' : (prev ? prev.floatingName : ''),
                                 level5: changed ? '' : (prev ? prev.level5 : '')
                             });
+                            ensureTrailingBlankRow();
                             onHierarchyChange(line.id);
                             focusCell(line.id, 'debit');
                         },
@@ -208,7 +269,12 @@
                     td.appendChild(detailHost);
                     var detailPicker = onCreatePicker(detailHost, {
                         placeholder: 'تفصیلی…',
-                        emptyText: 'تفصیلی یافت نشد',
+                        emptyText: 'تفصیلی‌ای برای این معین ثبت نشده',
+                        dependsOnAccount: true,
+                        isBlocked: function () {
+                            var current = store.getLine(line.id);
+                            return !(current && current.subsidiaryAccountId);
+                        },
                         searchFn: function (q) {
                             var current = store.getLine(line.id);
                             var subId = current && current.subsidiaryAccountId;
@@ -253,6 +319,7 @@
                         var patch = {};
                         patch[col.key] = formatted;
                         store.updateLine(line.id, patch);
+                        ensureTrailingBlankRow();
                     });
                     inp.addEventListener('keydown', function (e) {
                         handleCellKeydown(e, line.id, col.key, inp);
@@ -281,7 +348,7 @@
                 }
 
                 td.addEventListener('mousedown', function (e) {
-                    if (e.target.tagName === 'INPUT' || e.target.closest('.acc-picker')) return;
+                    if (e.target.classList.contains('dg-select') || e.target.closest('.acc-picker')) return;
                     handleRowMouseDown(e, line.id);
                 });
 
@@ -367,6 +434,7 @@
         function focusCell(lineId, colKey) {
             var entry = rowMap[lineId];
             if (!entry) return;
+            if (colKey === 'select') { store.setActiveLine(lineId); return; }
             var td = entry.cells[colKey];
             if (!td) return;
             var input = td.querySelector('input');
@@ -398,6 +466,9 @@
 
             var indexEl = entry.cells.index.querySelector('.dg-index');
             if (indexEl) indexEl.textContent = Utils.toPersianDigits(index + 1);
+
+            var selectBox = entry.cells.select.querySelector('.dg-select');
+            if (selectBox) selectBox.checked = isSelected;
 
             // Account picker value (only when it differs to avoid caret jumps)
             var picker = pickers[line.id];
@@ -433,18 +504,99 @@
             var creditInput = entry.cells.credit.querySelector('input');
             if (debitInput) debitInput.classList.toggle('has-value', !!Utils.parseAmount(line.debit));
             if (creditInput) creditInput.classList.toggle('has-value', !!Utils.parseAmount(line.credit));
+
+            // The floating-detail picker is meaningless without a subsidiary account.
+            var dPicker = detailPickers[line.id];
+            var dInput = dPicker && dPicker.inputEl ? dPicker.inputEl() : null;
+            var hasAccount = !!line.subsidiaryAccountId;
+            entry.cells.level5.classList.toggle('is-blocked', !hasAccount);
+            if (dInput) {
+                dInput.readOnly = !hasAccount;
+                dInput.placeholder = hasAccount ? 'تفصیلی…' : '—';
+                dInput.title = hasAccount ? '' : 'ابتدا کد معین را انتخاب کنید';
+                dInput.tabIndex = hasAccount ? 0 : -1;
+            }
         }
+
+        function renderRowTotals() {
+            var totals = Utils.computeTotals(store.getState().lines);
+            if (rowTotalEls.debit) rowTotalEls.debit.textContent = totals.debit ? Utils.formatAmount(totals.debit) : '';
+            if (rowTotalEls.credit) rowTotalEls.credit.textContent = totals.credit ? Utils.formatAmount(totals.credit) : '';
+        }
+
+        // ── Filler rows ─────────────────────────────────────────────
+        // The grid box is taller than the real lines. Rather than leave a white
+        // gap above the "جمع" footer, pad the body with inert blank rows (like a
+        // desktop data-entry grid). They are purely visual: never in the store,
+        // never selectable, never part of the saved payload.
+        var fillers = [];
+
+        function buildFiller() {
+            var tr = document.createElement('tr');
+            tr.className = 'dg-row dg-filler';
+            tr.setAttribute('aria-hidden', 'true');
+            COLUMNS.forEach(function (col) {
+                var td = document.createElement('td');
+                td.className = 'dg-cell ' + col.cls;
+                tr.appendChild(td);
+            });
+            return tr;
+        }
+
+        function syncFillers() {
+            var ROW_H = 24;
+            var available = scrollEl.clientHeight;
+            if (!available) return;
+            // Sticky header eats into the scroll area; footer sits below the body.
+            var thead = scrollEl.querySelector('thead');
+            var tfoot = scrollEl.querySelector('tfoot');
+            var chrome = (thead ? thead.getBoundingClientRect().height : 0) +
+                (tfoot ? tfoot.getBoundingClientRect().height : 0);
+            var bodySpace = Math.max(0, available - chrome);
+            var wanted = Math.floor(bodySpace / ROW_H) - store.getState().lines.length;
+            if (wanted < 0) wanted = 0;
+            if (wanted > 400) wanted = 400;
+
+            while (fillers.length < wanted) {
+                var tr = buildFiller();
+                fillers.push(tr);
+                tbody.appendChild(tr);
+            }
+            while (fillers.length > wanted) {
+                fillers.pop().remove();
+            }
+        }
+
+        /** Real rows first (in state order), then the inert filler rows. */
+        function placeRows() {
+            var state = store.getState();
+            state.lines.forEach(function (line, index) {
+                var entry = rowMap[line.id];
+                if (!entry) return;
+                if (tbody.children[index] !== entry.tr) {
+                    tbody.insertBefore(entry.tr, tbody.children[index] || null);
+                }
+            });
+            fillers.forEach(function (tr) {
+                tbody.appendChild(tr);
+            });
+        }
+
+        root.addEventListener('resize', function () { syncFillers(); placeRows(); });
 
         var lastSignature = '';
 
         function reconcile() {
+            renderRowTotals();
+            syncFillers();
+
             var state = store.getState();
             // Skip work when nothing the grid renders has changed (e.g. header typing).
             var signature = state.lines.map(function (l) {
                 return [l.id, l.accountCode, l.level5, l.level6, l.level7, l.description, l.debit, l.credit].join('\u0001');
             }).join('\u0002') + '|' + state.selectedIds.join(',') + '|' + state.activeLineId + '|' +
                 Object.keys(state.lineErrors).join(',');
-            if (signature === lastSignature) return;
+            if (signature === lastSignature) { syncFillers(); placeRows(); return; }
             lastSignature = signature;
 
             var seen = {};
@@ -452,11 +604,6 @@
             state.lines.forEach(function (line, index) {
                 seen[line.id] = true;
                 syncRow(line, index);
-                // Keep DOM order aligned with state order.
-                var entry = rowMap[line.id];
-                if (tbody.children[index] !== entry.tr) {
-                    tbody.insertBefore(entry.tr, tbody.children[index] || null);
-                }
             });
 
             Object.keys(rowMap).forEach(function (id) {
@@ -467,6 +614,11 @@
                     delete rowMap[id];
                 }
             });
+
+            placeRows();
+            // A document opened for edit ends on its last saved line; keep a blank
+            // entry row underneath it, same as a freshly started voucher.
+            ensureTrailingBlankRow();
         }
 
         // ── Public toolbar actions ──────────────────────────────────
@@ -517,6 +669,7 @@
         }
 
         var unsubscribe = store.subscribe(reconcile);
+        ensureTrailingBlankRow();
         reconcile();
 
         return {

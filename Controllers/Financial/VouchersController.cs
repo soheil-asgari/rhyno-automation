@@ -213,6 +213,63 @@ public class VouchersController : Controller
             }
         }
 
+        /// <summary>ایجاد سند معکوس (بستانکار/بدهکار معکوس) برای سند ثبت‌شده.</summary>
+        [HttpPost("/api/vouchers/{id:int}/reverse")]
+        [PermissionAuthorize("Finance.Edit")]
+        public async Task<IActionResult> ReverseVoucher(int id, [FromBody] VoucherReverseRequest? request)
+        {
+            try
+            {
+                var reversalDate = string.IsNullOrWhiteSpace(request?.ReversalDate)
+                    ? DateTime.Today
+                    : ParsePersianDateStrict(request.ReversalDate) ?? DateTime.Today;
+                var voucher = await _ledgerService.ReverseVoucherAsync(id, request?.Reason, reversalDate);
+                return Ok(new { id = voucher.Id, message = "سند معکوس با موفقیت ایجاد شد." });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        /// <summary>درخت کامل حساب‌ها (گروه → کل → معین) برای پنجره انتخاب حساب.</summary>
+        [HttpGet("/api/vouchers/account-tree")]
+        public async Task<IActionResult> GetAccountTree([FromQuery] string? q = null)
+        {
+            var term = NormalizeDigits(q ?? "").Trim();
+
+            var query = _context.SubsidiaryAccounts
+                .AsNoTracking()
+                .Where(s => s.IsActive);
+
+            if (!string.IsNullOrEmpty(term))
+            {
+                query = query.Where(s =>
+                    s.Code.Contains(term) || s.Name.Contains(term) ||
+                    s.GeneralAccount.Code.Contains(term) || s.GeneralAccount.Name.Contains(term) ||
+                    s.GeneralAccount.AccountGroup.Code.Contains(term) || s.GeneralAccount.AccountGroup.Name.Contains(term));
+            }
+
+            var items = await query
+                .OrderBy(s => s.GeneralAccount.AccountGroup.Code)
+                .ThenBy(s => s.GeneralAccount.Code)
+                .ThenBy(s => s.Code)
+                .Take(5000)
+                .Select(s => new
+                {
+                    id = s.Id,
+                    code = s.Code,
+                    name = s.Name,
+                    generalCode = s.GeneralAccount.Code,
+                    generalName = s.GeneralAccount.Name,
+                    groupCode = s.GeneralAccount.AccountGroup.Code,
+                    groupName = s.GeneralAccount.AccountGroup.Name
+                })
+                .ToListAsync();
+
+            return Ok(items);
+        }
+
         [HttpGet("/Finance/Vouchers")]
         public IActionResult Index()
         {
@@ -680,6 +737,12 @@ public class VouchersController : Controller
                 totalDebits = voucher.TotalDebits,
                 totalCredits = voucher.TotalCredits,
                 issuedBy = voucher.IssuedBy ?? "",
+                statusText = StatusTextFa(voucher.Status),
+                isReversed = voucher.Status == VoucherStatus.Reversed ||
+                             await _context.VoucherHeaders.AsNoTracking().AnyAsync(r => r.ReversalOfVoucherHeaderId == voucher.Id),
+                isEditable = (voucher.Status is VoucherStatus.Draft or VoucherStatus.Reviewed or VoucherStatus.Approved)
+                             && voucher.PostingStatus != PostingStatus.Posted,
+                lastModifiedBy = voucher.LastModifiedBy ?? "",
                 lines = voucher.Lines.Select(l => new
                 {
                     id = l.Id,
@@ -702,6 +765,19 @@ public class VouchersController : Controller
 
             return Ok(result);
         }
+
+        private static string StatusTextFa(VoucherStatus status) => status switch
+        {
+            VoucherStatus.Draft => "موقت",
+            VoucherStatus.Reviewed => "بررسی شده",
+            VoucherStatus.Approved => "تأیید شده",
+            VoucherStatus.Permanent => "قطعی",
+            VoucherStatus.Posted => "ثبت شده",
+            VoucherStatus.Reversed => "برگشت خورده",
+            VoucherStatus.Cancelled => "ابطال شده",
+            VoucherStatus.Rejected => "رد شده",
+            _ => status.ToString()
+        };
 
         private static DateTime? ParsePersianDateStrict(string persianDate)
         {
@@ -787,5 +863,11 @@ public class VouchersController : Controller
         public decimal CreditAmount { get; set; }
         public string? Narration { get; set; }
         public int DisplayOrder { get; set; }
+    }
+
+    public class VoucherReverseRequest
+    {
+        public string? Reason { get; set; }
+        public string? ReversalDate { get; set; }
     }
 }

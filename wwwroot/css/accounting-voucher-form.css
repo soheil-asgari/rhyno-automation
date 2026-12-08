@@ -27,6 +27,56 @@
     --acc-font: 'Vazirmatn', 'Vazir', Tahoma, sans-serif;
 }
 
+/* ── Density overrides ──────────────────────────────────────────
+   The global Tailwind input reset (height 28 / radius 3 / padding 8,
+   all !important) is tuned for forms, not a data-entry grid. Scope the
+   Rahkaran density back to this screen. */
+#accountingDocument input.acc-input,
+#accountingDocument select.acc-input {
+    height: 22px !important;
+    padding: 0 4px !important;
+    border-radius: 0 !important;
+    border: 1px solid #a8a8a8 !important;
+    background: #fff !important;
+    color: var(--acc-text) !important;
+    box-shadow: none !important;
+}
+#accountingDocument select.acc-input { padding: 0 2px !important; }
+#accountingDocument input.acc-input:focus,
+#accountingDocument select.acc-input:focus {
+    border-color: #5a9bd5 !important;
+    box-shadow: inset 0 0 0 1px #5a9bd5 !important;
+}
+#accountingDocument input.acc-input.is-invalid { border-color: var(--acc-danger) !important; }
+#accountingDocument input.acc-input-ro { background: #f0f0f0 !important; color: #333 !important; }
+#accountingDocument input.acc-input::placeholder { color: #999 !important; }
+
+#accountingDocument .dg-table tbody td input.dg-input,
+#accountingDocument .dg-table tbody td .acc-picker-input {
+    height: 22px !important;
+    padding: 0 4px !important;
+    border-radius: 0 !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    color: var(--acc-text) !important;
+    box-shadow: none !important;
+}
+#accountingDocument .dg-table tbody td .acc-picker-input { padding: 0 6px 0 22px !important; }
+#accountingDocument .dg-table tbody td input.dg-input:hover,
+#accountingDocument .dg-table tbody td .acc-picker-input:hover { background: #f3f3f3 !important; }
+#accountingDocument .dg-table tbody td input.dg-input:focus,
+#accountingDocument .dg-table tbody td .acc-picker-input:focus {
+    background: #fff !important;
+    border-color: #5a9bd5 !important;
+    box-shadow: none !important;
+}
+/* Untouched amount cells read as empty: hide the "0" hint until the cell has focus. */
+#accountingDocument .dg-table tbody td input.dg-amount::placeholder { color: transparent !important; }
+#accountingDocument .dg-table tbody td input.dg-amount:focus::placeholder { color: #b5b5b5 !important; }
+#accountingDocument .dg-table tbody td input.dg-input:not(.dg-amount)::placeholder,
+#accountingDocument .dg-table tbody td .acc-picker-input::placeholder { color: #b0b0b0 !important; }
+#accountingDocument input.acc-input::placeholder { color: #999 !important; }
+
 /* ── Shell ─────────────────────────────────────────────────────── */
 .acc-doc {
     display: flex;
@@ -113,7 +163,7 @@
 }
 
 .acc-toolbar-group { display: flex; align-items: center; gap: 1px; }
-.acc-toolbar > .acc-toolbar-sep { margin-inline-start: auto; margin-inline-end: 5px; }
+.acc-toolbar-group + .acc-toolbar-sep { margin: 0 5px; }
 
 .acc-toolbar-sep {
     width: 1px;
@@ -225,15 +275,21 @@
     display: grid;
     gap: 0;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: 'header' 'grid' 'hierarchy';
-    align-items: start;
+    /* The grid row only gets a real height if this box's own height is
+       definite. overflow:hidden gives the flex item a definite size, so
+       `1fr` fills the leftover space instead of hugging its content. */
+    overflow: hidden;
+    align-items: stretch;
     border: 1px solid var(--acc-border-strong);
     border-top: none;
     background: var(--acc-surface);
 }
 
 .acc-header-card { grid-area: header; }
-.acc-grid-card { grid-area: grid; min-width: 0; }
+.acc-grid-card { grid-area: grid; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.acc-grid-card .dg-scroll { flex: 1 1 auto; min-height: 110px; }
 .acc-hierarchy-card { grid-area: hierarchy; }
 
 /* ── Cards ─────────────────────────────────────────────────────── */
@@ -284,8 +340,8 @@
 .acc-form-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px 14px;
-    padding: 14px 12px;
+    gap: 6px 14px;
+    padding: 10px 12px;
 }
 
 .acc-field {
@@ -346,6 +402,11 @@ select.acc-input { padding: 0 2px; }
 
 /* ── Grid host ─────────────────────────────────────────────────── */
 .acc-grid-host { position: relative; }
+/* Inside the lines card the host sits between the card and the scroller; it
+   must grow too, otherwise the scroller has no spare height to pad with
+   blank rows and the "جمع" footer floats under the last real line. */
+.acc-grid-card .acc-grid-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.acc-grid-card .acc-grid-host .dg-scroll { flex: 1 1 auto; min-height: 110px; }
 
 .acc-grid-tools { display: flex; align-items: center; gap: 1px; order: 2; }
 .acc-grid-head h2 { order: 1; }
@@ -399,13 +460,16 @@ select.acc-input { padding: 0 2px; }
 .dg-table thead th:last-child { border-left: none; }
 
 .dg-table tbody td {
-    height: 26px;
-    padding: 0;
+    height: 24px;
+    padding: 0 !important;
     border-left: 1px solid #e3e3e3;
     border-bottom: 1px solid #e8e8e8;
     vertical-align: middle;
     background: #fff;
+    outline: none;
 }
+.dg-table tbody td:focus { outline: none; }
+.dg-row.is-active td.col-select { box-shadow: none; }
 .dg-table tbody td:last-child { border-left: none; }
 
 .dg-row:hover td { background: #e6eff8; }
@@ -413,14 +477,19 @@ select.acc-input { padding: 0 2px; }
 .dg-row.is-active td { box-shadow: inset 3px 0 0 var(--acc-primary); }
 .dg-row.has-error td { background: var(--acc-credit-bg); }
 
-.col-index { width: 4%; }
-.col-account { width: 10%; }
-.col-l5 { width: 12%; }
-.col-l6 { width: 10%; }
-.col-l7 { width: 10%; }
+/* Inert padding rows that fill the grid box below the real lines. */
+.dg-row.dg-filler td { background: #fff; }
+.dg-row.dg-filler:hover td { background: #fff; }
+
+.col-index { width: 28px; }
+.col-select { width: 26px; }
+.col-account { width: 150px; }
+.col-l5 { width: 132px; }
+.col-l6 { width: 110px; }
+.col-l7 { width: 110px; }
 .col-desc { width: auto; }
-.col-debit { width: 11%; }
-.col-credit { width: 11%; }
+.col-debit { width: 132px; }
+.col-credit { width: 132px; }
 
 /* Column resizing */
 .dg-table thead th { position: relative; }
@@ -483,6 +552,14 @@ body.is-col-resizing { user-select: none; cursor: col-resize; }
 }
 
 .dg-num .dg-input { text-align: left; direction: ltr; font-variant-numeric: tabular-nums; }
+
+/* Blank amount cells stay quiet: no placeholder, so an untouched grid reads as empty. */
+.dg-input.dg-amount { font-size: 11.5px; }
+
+/* Selected row: a flat band, not a 3px bar on every cell. */
+.dg-row.is-selected td { background: #d5e3f3; }
+.dg-row.is-active td:first-child { box-shadow: inset 3px 0 0 var(--acc-primary); }
+.dg-row.is-active td { box-shadow: none; }
 
 .dg-amount.has-value { font-weight: 700; }
 td.col-debit .dg-amount.has-value { color: var(--acc-debit); }
@@ -560,6 +637,19 @@ td.col-credit .dg-amount.has-value { color: var(--acc-credit); }
 .acc-picker-item.active,
 .acc-picker-item:hover { background: var(--acc-primary-subtle); }
 
+.acc-picker-group {
+    padding: 3px 8px;
+    background: #eef1f5;
+    border-bottom: 1px solid #dfe3e8;
+    color: #2d3a4a;
+    font-size: 10.5px;
+    font-weight: 700;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+.acc-picker-recent .acc-picker-name { font-weight: 400; color: var(--acc-text-muted); }
+
 .acc-picker-code {
     grid-area: code;
     align-self: center;
@@ -581,6 +671,82 @@ td.col-credit .dg-amount.has-value { color: var(--acc-credit); }
 .acc-picker-msg.error { color: var(--acc-danger); }
 .acc-picker-msg.empty { color: var(--acc-text-light); }
 
+/* ── Collapsible sections ─────────────────────────────────────── */
+.acc-collapse-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: #555;
+    cursor: pointer;
+}
+.acc-collapse-btn svg { transition: transform .15s; }
+.acc-collapse-btn.is-collapsed svg { transform: rotate(90deg); }
+.acc-collapsible[hidden] { display: none; }
+
+/* ── Header form errors strip ──────────────────────────────────── */
+.acc-header-errors { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 12px 8px; }
+.acc-header-errors:empty { display: none; }
+.acc-header-errors .acc-error[hidden] { display: none; }
+
+/* ── Status badges (header + audit) ────────────────────────────── */
+.acc-badge.acc-status-draft { background: #f0f0f0; color: #555; border-color: #b8b8b8; }
+.acc-badge.acc-status-reviewed { background: #e8f0fb; color: #2a5db0; border-color: #a9c3e6; }
+.acc-badge.acc-status-approved { background: #e8f0fb; color: #2a5db0; border-color: #a9c3e6; }
+.acc-badge.acc-status-posted,
+.acc-badge.acc-status-permanent { background: #e6f4ea; color: #1e7b34; border-color: #9dcfa9; }
+.acc-badge.acc-status-cancelled,
+.acc-badge.acc-status-rejected { background: #fdf2f2; color: #c0392b; border-color: #e3a9a3; }
+.acc-badge.acc-status-reversed { background: #fff4e0; color: #b26a00; border-color: #ebc38a; }
+
+/* ── Grid row selection column ─────────────────────────────────── */
+.col-select { width: 26px; }
+td.col-select { text-align: center; }
+.dg-select {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+    vertical-align: middle;
+    accent-color: var(--acc-primary);
+    cursor: pointer;
+}
+
+/* ── Grid totals footer (جمع سطرها) ──────────────────────────────
+   Rendered as a <tfoot> inside the lines table so it shares the
+   column widths and stays aligned under بدهکار / بستانکار. */
+.dg-table tfoot td {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    height: 26px !important;
+    padding: 0 6px !important;
+    background: var(--acc-head);
+    border-top: 1px solid #bdbdbd;
+    border-bottom: none;
+    font-weight: 700;
+    color: var(--acc-head-text);
+    text-align: right;
+}
+.dg-table tfoot td.col-index,
+.dg-table tfoot td.col-select { padding: 0 !important; }
+.dg-table tfoot td.col-debit,
+.dg-table tfoot td.col-credit {
+    direction: ltr;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+}
+.dg-table tfoot td.col-debit { color: var(--acc-debit); }
+.dg-table tfoot td.col-credit { color: var(--acc-credit); }
+.dg-table tfoot td.is-empty { color: var(--acc-text-light); }
+
+/* Empty amount cells: no zero, no placeholder, until the user focuses them. */
+.dg-input.dg-amount::placeholder { color: transparent !important; }
+.dg-input.dg-amount:focus::placeholder { color: #b5b5b5 !important; }
+
 /* ── Hierarchy panel ───────────────────────────────────────────── */
 .acc-hierarchy {
     margin: 0;
@@ -588,6 +754,7 @@ td.col-credit .dg-amount.has-value { color: var(--acc-credit); }
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.acc-hierarchy-row { min-height: 22px; }
 
 .acc-hierarchy-row {
     display: grid;
@@ -619,6 +786,11 @@ td.col-credit .dg-amount.has-value { color: var(--acc-credit); }
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* ── Audit info rows ───────────────────────────────────────────── */
+.acc-audit-info { border-top: 1px solid var(--acc-border-strong); }
+.acc-audit-info .acc-hierarchy-row:nth-child(3n) { border-left: 1px solid #e3e3e3; }
+.acc-audit-info .acc-hierarchy-row:nth-last-child(-n+3) { border-bottom: none; }
 
 /* ── Totals footer (status bar) ────────────────────────────────── */
 .acc-totals {
@@ -672,11 +844,51 @@ td.col-credit .dg-amount.has-value { color: var(--acc-credit); }
     border-color: #e3a9a3;
 }
 
-/* ── Notes tab ─────────────────────────────────────────────────── */
+/* Nothing entered yet: neutral, not a red "unbalanced" nag. */
+.acc-status-pill.is-empty {
+    background: #f7f7f7;
+    color: var(--acc-text-light);
+    border-color: #d0d0d0;
+}
+
+/* ── Notes / attachments tab ───────────────────────────────────── */
 .acc-doc-notes { padding: 10px; background: var(--acc-surface); }
 .acc-notes-card { border: 1px solid var(--acc-border-strong); }
 .acc-notes-card .acc-card-head { background: var(--acc-head); }
 .acc-muted { margin: 0; padding: 14px; font-size: 11px; line-height: 1.9; color: var(--acc-text-muted); }
+
+.acc-notes-body { padding: 10px 12px; }
+.acc-attach-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.acc-attach-toolbar input[type="file"] { display: none; }
+.acc-muted-inline { font-size: 10.5px; color: var(--acc-text-light); }
+.acc-attach-alert {
+    margin-top: 8px;
+    padding: 5px 10px;
+    border: 1px solid rgba(192, 57, 43, .35);
+    background: var(--acc-credit-bg);
+    color: var(--acc-danger);
+    font-size: 11px;
+    font-weight: 700;
+}
+.acc-attach-alert[hidden] { display: none; }
+.acc-attach-list { margin: 10px 0 0; padding: 0; list-style: none; }
+.acc-attach-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border: 1px solid #e3e3e3;
+    border-bottom: none;
+    background: #fff;
+    font-size: 11px;
+}
+.acc-attach-list li:last-child { border-bottom: 1px solid #e3e3e3; }
+.acc-attach-list a { color: var(--acc-primary); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-attach-list a:hover { text-decoration: underline; }
+.acc-attach-list span { color: var(--acc-text-light); font-size: 10px; white-space: nowrap; }
+.acc-attach-empty { margin: 10px 0 0; padding: 14px; text-align: center; font-size: 11px; color: var(--acc-text-light); border: 1px dashed var(--acc-border); }
+.acc-attach-empty[hidden] { display: none; }
 
 /* ── Toast fallback ────────────────────────────────────────────── */
 .acc-toast {

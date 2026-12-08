@@ -12,11 +12,11 @@
      data-current-user="@currentUserName">
 
     <div class="acc-docks">
-        <div class="acc-dock" title="دفتر روزنامه">
+        <div class="acc-dock" data-dock="ledger">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="3" width="16" height="18" rx="1"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>
             <span>دفتر روزنامه</span>
         </div>
-        <div class="acc-dock" title="فهرست اسناد حسابداری">
+        <div class="acc-dock" data-dock="list">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
             <span>فهرست اسناد حسابداری</span>
         </div>
@@ -45,13 +45,25 @@
         <section class="acc-doc-notes" data-tab-panel="notes" hidden>
             <div class="acc-card acc-notes-card">
                 <header class="acc-card-head">
-                    <h2>یادداشت و پیوست</h2>
-                    <span class="acc-badge">به‌زودی</span>
+                    <h2>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21.4 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                        <span>یادداشت و پیوست</span>
+                    </h2>
+                    <span class="acc-badge" data-attach-count>۰ پیوست</span>
                 </header>
-                <p class="acc-muted">
-                    محل نگهداری یادداشت‌های آزاد سند و فایل‌های پیوست. ساختار این بخش آماده است و
-                    پس از تکمیل قرارداد بک‌اند (آپلود پیوست سند) به سرویس موجود متصل می‌شود.
-                </p>
+                <div class="acc-notes-body">
+                    <div class="acc-attach-toolbar">
+                        <label class="acc-btn acc-btn-sm acc-btn-success" for="accAttachFile">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            <span>افزودن پیوست</span>
+                        </label>
+                        <input type="file" id="accAttachFile" hidden />
+                        <span class="acc-muted-inline">حداکثر ۲۰ مگابایت — pdf, png, jpg, doc, docx, xls, xlsx, txt, csv, zip, rar</span>
+                    </div>
+                    <div class="acc-attach-alert" data-attach-alert role="alert" hidden></div>
+                    <ul class="acc-attach-list" data-attach-list></ul>
+                    <p class="acc-attach-empty" data-attach-empty>پیوستی ثبت نشده است. برای افزودن، ابتدا سند را ذخیره کنید.</p>
+                </div>
             </div>
         </section>
     </div>
