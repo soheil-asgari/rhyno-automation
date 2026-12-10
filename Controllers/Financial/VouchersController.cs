@@ -326,6 +326,7 @@ public class VouchersController : Controller
         public async Task<IActionResult> GetList(
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 25,
+            [FromQuery] string? quickSearch = null,
             [FromQuery] string? voucherNo = null,
             [FromQuery] string? voucherDate = null,
             [FromQuery] string? status = null,
@@ -390,6 +391,28 @@ public class VouchersController : Controller
                 // ستون «آخرین بررسی کننده» فعلاً داده‌ای ندارد؛ فیلتر روی آن همیشه خالی برمی‌گرداند.
                 if (!string.IsNullOrWhiteSpace(checkedBy))
                     query = query.Where(v => false);
+
+                // جستجوی سریع سراسری: شماره سند، شرح، صادرکننده، شماره عطف، نوع سند
+                if (!string.IsNullOrWhiteSpace(quickSearch))
+                {
+                    var term = NormalizeDigits(quickSearch).Trim();
+                    if (int.TryParse(term, out var quickNo))
+                    {
+                        query = query.Where(v => v.VoucherNumber == quickNo || v.SequenceNumber == quickNo ||
+                            (v.Description != null && v.Description.Contains(term)) ||
+                            (v.Reference != null && v.Reference.Contains(term)) ||
+                            (v.IssuedBy != null && v.IssuedBy.Contains(term)) ||
+                            v.JournalType.Name.Contains(term));
+                    }
+                    else
+                    {
+                        query = query.Where(v =>
+                            (v.Description != null && v.Description.Contains(term)) ||
+                            (v.Reference != null && v.Reference.Contains(term)) ||
+                            (v.IssuedBy != null && v.IssuedBy.Contains(term)) ||
+                            v.JournalType.Name.Contains(term));
+                    }
+                }
 
                 var totalCount = await query.CountAsync();
 

@@ -1,0 +1,696 @@
+using Microsoft.EntityFrameworkCore;
+using OfficeAutomation.Modules.Finance.Domain;
+using OfficeAutomation.Modules.Finance.Infrastructure.Persistence;
+
+namespace OfficeAutomation.Services.Financial;
+
+public sealed class AccountReviewRowDto
+{
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public decimal DebitBalance { get; set; }
+    public decimal CreditBalance { get; set; }
+    public decimal Balance { get; set; }
+    public int Level { get; set; }
+    public string Source { get; set; } = string.Empty;
+    public string SourceCode { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    public bool HasChildren { get; set; }
+}
+
+public sealed class AccountReviewRequest
+{
+    public int Level { get; set; } = 1;
+    public int FromFiscalYear { get; set; }
+    public int ToFiscalYear { get; set; }
+    public int? AccountType { get; set; }
+    public int? DetailType { get; set; }
+    public List<int> VoucherTypes { get; set; } = [];
+    public List<int> VoucherStates { get; set; } = [];
+    public string Filter { get; set; } = "month";
+    public int? FromMonth { get; set; }
+    public int? ToMonth { get; set; }
+    public DateTime? FromDate { get; set; }
+    public DateTime? ToDate { get; set; }
+    public int? FromNumber { get; set; }
+    public int? ToNumber { get; set; }
+    public bool WithBalance { get; set; }
+    public string? ParentCode { get; set; }
+}
+
+public sealed class AccountReviewResult
+{
+    public IReadOnlyList<AccountReviewRowDto> Rows { get; set; } = [];
+    public decimal TotalDebit { get; set; }
+    public decimal TotalCredit { get; set; }
+    public decimal TotalDebitBalance { get; set; }
+    public decimal TotalCreditBalance { get; set; }
+    public string AccountPath { get; set; } = string.Empty;
+}
+
+public sealed class TransactionRowDto
+{
+    public int VoucherHeaderId { get; set; }
+    public int VoucherNumber { get; set; }
+    public string VoucherDate { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string JournalType { get; set; } = string.Empty;
+    public string AccountCode { get; set; } = string.Empty;
+    public string AccountName { get; set; } = string.Empty;
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public decimal Balance { get; set; }
+    public string SourceModule { get; set; } = string.Empty;
+    public string SourceEntityType { get; set; } = string.Empty;
+    public int? SourceEntityId { get; set; }
+}
+
+public sealed class SourceDocumentDto
+{
+    public string Module { get; set; } = string.Empty;
+    public string EntityType { get; set; } = string.Empty;
+    public string DocumentNumber { get; set; } = string.Empty;
+    public DateTime DocumentDate { get; set; }
+    public decimal Amount { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+}
+
+public sealed class FiscalYearOptionDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public sealed class JournalTypeOptionDto
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+}
+
+public sealed class DetailedTypeOptionDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public sealed class VoucherStateOptionDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public interface IAccountReviewService
+{
+    Task<AccountReviewResult> GetAccountReviewAsync(AccountReviewRequest request, CancellationToken ct = default);
+    Task<AccountReviewResult> GetChildAccountsAsync(AccountReviewRequest request, string parentCode, CancellationToken ct = default);
+    Task<List<TransactionRowDto>> GetTransactionsAsync(int level, string code, AccountReviewRequest filters, CancellationToken ct = default);
+    Task<SourceDocumentDto?> GetSourceDocumentAsync(int voucherLineId, CancellationToken ct = default);
+    Task<List<FiscalYearOptionDto>> GetFiscalYearsAsync(CancellationToken ct = default);
+    Task<List<JournalTypeOptionDto>> GetJournalTypesAsync(CancellationToken ct = default);
+    Task<List<DetailedTypeOptionDto>> GetDetailedTypesAsync(CancellationToken ct = default);
+    Task<List<VoucherStateOptionDto>> GetVoucherStatesAsync(CancellationToken ct = default);
+}
+
+/// <summary>
+/// Account Review (مرور حساب‌ها) matching Rahkaran ERP layout.
+/// Aggregates GL journal entries from all operational modules:
+/// Sales, Purchasing, Treasury, Payroll, Logistics, Contracts.
+/// </summary>
+public sealed class AccountReviewService : IAccountReviewService
+{
+    private readonly FinanceDbContext _context;
+    private static readonly int[] PermanentStates = [(int)VoucherStatus.Permanent, (int)VoucherStatus.Posted];
+
+    /// <summary>
+    /// One projected journal line: everything the review needs, read straight from
+    /// SQL (no Include / cartesian explosion) and grouped in the database.
+    /// </summary>
+    private sealed record ReviewLine(
+        decimal Debit,
+        decimal Credit,
+        string JournalCode,
+        string JournalName,
+        string GroupCode,
+        string GroupName,
+        string GeneralCode,
+        string GeneralName,
+        string SubsidiaryCode,
+        string SubsidiaryName,
+        string? DetailedCode,
+        string? DetailedName,
+        string? FloatingCode,
+        string? FloatingName,
+        string? CurrencyCode,
+        string? CurrencyName);
+
+    public AccountReviewService(FinanceDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<List<FiscalYearOptionDto>> GetFiscalYearsAsync(CancellationToken ct = default)
+    {
+        return await _context.FiscalYears
+            .AsNoTracking()
+            .OrderByDescending(item => item.YearName)
+            .Select(item => new FiscalYearOptionDto { Id = item.Id, Name = item.YearName })
+            .ToListAsync(ct);
+    }
+
+    public async Task<List<JournalTypeOptionDto>> GetJournalTypesAsync(CancellationToken ct = default)
+    {
+        return await _context.JournalTypes
+            .AsNoTracking()
+            .Where(item => item.IsActive)
+            .OrderBy(item => item.Name)
+            .Select(item => new JournalTypeOptionDto { Id = item.Id, Code = item.Code, Name = item.Name })
+            .ToListAsync(ct);
+    }
+
+    public async Task<List<DetailedTypeOptionDto>> GetDetailedTypesAsync(CancellationToken ct = default)
+    {
+        var types = new List<DetailedTypeOptionDto>
+        {
+            new() { Id = 1, Name = "شخص" },
+            new() { Id = 2, Name = "پروژه" },
+            new() { Id = 3, Name = "مرکز هزینه" },
+            new() { Id = 4, Name = "حساب بانکی" },
+            new() { Id = 5, Name = "دارایی" },
+            new() { Id = 6, Name = "بیمه" },
+        };
+        return await Task.FromResult(types);
+    }
+
+    public async Task<List<VoucherStateOptionDto>> GetVoucherStatesAsync(CancellationToken ct = default)
+    {
+        var states = new List<VoucherStateOptionDto>
+        {
+            new() { Id = (int)VoucherStatus.Draft, Name = "یادداشت" },
+            new() { Id = (int)VoucherStatus.Reviewed, Name = "بررسی‌شده" },
+            new() { Id = (int)VoucherStatus.Approved, Name = "موقت" },
+            new() { Id = (int)VoucherStatus.Permanent, Name = "قطعی" },
+            new() { Id = (int)VoucherStatus.Posted, Name = "ثبت‌شده" },
+        };
+        return await Task.FromResult(states);
+    }
+
+    private async Task<(DateTime from, DateTime to)> ResolveDateRangeAsync(AccountReviewRequest request, CancellationToken ct)
+    {
+        var fromYearName = request.FromFiscalYear.ToString();
+        var toYearName = request.ToFiscalYear.ToString();
+
+        // One round-trip for both years instead of two sequential lookups.
+        var years = await _context.FiscalYears
+            .AsNoTracking()
+            .Where(item => item.YearName == fromYearName || item.YearName == toYearName)
+            .Select(item => new { item.YearName, item.StartDate, item.EndDate })
+            .ToListAsync(ct);
+
+        var fromYear = years.FirstOrDefault(item => item.YearName == fromYearName);
+        var toYear = years.FirstOrDefault(item => item.YearName == toYearName);
+
+        // Unknown years must not silently widen to "everything": fall back to the
+        // latest fiscal year so the report always has a bounded, explainable range.
+        if (fromYear is null || toYear is null)
+        {
+            var latest = await _context.FiscalYears
+                .AsNoTracking()
+                .OrderByDescending(item => item.StartDate)
+                .Select(item => new { item.YearName, item.StartDate, item.EndDate })
+                .FirstOrDefaultAsync(ct);
+            if (latest is not null)
+            {
+                fromYear ??= latest;
+                toYear ??= latest;
+            }
+        }
+
+        var from = fromYear?.StartDate ?? DateTime.MinValue;
+        var to = toYear?.EndDate ?? DateTime.MaxValue;
+        if (from > to)
+        {
+            (from, to) = (to, from);
+        }
+
+        if (!string.IsNullOrEmpty(request.Filter))
+        {
+            // Months are Jalali months and the range may span two fiscal years.
+            if (request.Filter == "month" && request.FromMonth.HasValue && request.ToMonth.HasValue)
+            {
+                var jm1 = Math.Clamp(request.FromMonth.Value, 1, 12);
+                var jm2 = Math.Clamp(request.ToMonth.Value, 1, 12);
+                var startYear = ToJalaliYear(from);
+                var endYear = ToJalaliYear(to);
+                if (startYear == endYear && jm1 > jm2)
+                {
+                    (jm1, jm2) = (jm2, jm1);
+                }
+                from = FromJalali(startYear, jm1, 1);
+                to = FromJalali(endYear, jm2, JalaliMonthLength(endYear, jm2));
+            }
+            else if (request.Filter == "date" && request.FromDate.HasValue && request.ToDate.HasValue)
+            {
+                from = request.FromDate.Value.Date;
+                to = request.ToDate.Value.Date;
+            }
+            else if (request.Filter == "number" && request.FromNumber.HasValue && request.ToNumber.HasValue)
+            {
+                // date range not restricted; number filtering applied separately
+            }
+        }
+        return (from, to);
+    }
+
+    // ── Jalali helpers (the fiscal year is Shamsi; DateTime months are Gregorian) ──
+    private static readonly System.Globalization.PersianCalendar Jalali = new();
+
+    private static int ToJalaliYear(DateTime date) => Jalali.GetYear(date);
+
+    private static int JalaliMonthLength(int jy, int jm) => Jalali.GetDaysInMonth(jy, jm);
+
+    private static DateTime FromJalali(int jy, int jm, int jd) => Jalali.ToDateTime(jy, jm, jd, 0, 0, 0, 0);
+
+    /// <summary>Formats a Gregorian date as <c>yyyy/MM/dd</c> in the Jalali calendar.</summary>
+    public static string ToJalaliString(DateTime date) =>
+        string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0000}/{1:00}/{2:00}",
+            Jalali.GetYear(date), Jalali.GetMonth(date), Jalali.GetDayOfMonth(date));
+
+    private IQueryable<ReviewLine> ProjectLines(IQueryable<VoucherLine> query) =>
+        query.Select(line => new ReviewLine(
+            line.DebitAmount,
+            line.CreditAmount,
+            line.VoucherHeader.JournalType.Code,
+            line.VoucherHeader.JournalType.Name,
+            line.SubsidiaryAccount.GeneralAccount.AccountGroup.Code,
+            line.SubsidiaryAccount.GeneralAccount.AccountGroup.Name,
+            line.SubsidiaryAccount.GeneralAccount.Code,
+            line.SubsidiaryAccount.GeneralAccount.Name,
+            line.SubsidiaryAccount.Code,
+            line.SubsidiaryAccount.Name,
+            line.DetailedAccount != null ? line.DetailedAccount.Code : null,
+            line.DetailedAccount != null ? line.DetailedAccount.Name : null,
+            line.FloatingDetailAccount != null ? line.FloatingDetailAccount.Code : null,
+            line.FloatingDetailAccount != null ? line.FloatingDetailAccount.Name : null,
+            line.Currency != null ? line.Currency.Code : null,
+            line.Currency != null ? line.Currency.Name : null));
+
+    private IQueryable<VoucherLine> BuildBaseQuery(AccountReviewRequest request, DateTime from, DateTime to)
+    {
+        var query = _context.VoucherLines
+            .AsNoTracking()
+            .Where(line =>
+                !line.VoucherHeader.IsMemo &&
+                line.VoucherHeader.VoucherDate >= from &&
+                line.VoucherHeader.VoucherDate <= to);
+
+        // Voucher state filter: default to permanent+posted
+        if (request.VoucherStates is { Count: > 0 })
+        {
+            var states = request.VoucherStates
+                .Where(id => Enum.IsDefined(typeof(VoucherStatus), id))
+                .Select(id => (VoucherStatus)id)
+                .ToList();
+            query = query.Where(line => states.Contains(line.VoucherHeader.Status));
+        }
+        else
+        {
+            query = query.Where(line => line.VoucherHeader.Status == VoucherStatus.Permanent ||
+                                         line.VoucherHeader.Status == VoucherStatus.Posted);
+        }
+
+        if (request.VoucherTypes is { Count: > 0 })
+        {
+            var types = request.VoucherTypes;
+            query = query.Where(line => types.Contains(line.VoucherHeader.JournalTypeId));
+        }
+
+        if (request.FromNumber.HasValue)
+        {
+            var fromNumber = request.FromNumber.Value;
+            query = query.Where(line => (line.VoucherHeader.VoucherNumber ?? line.VoucherHeader.SequenceNumber) >= fromNumber);
+        }
+        if (request.ToNumber.HasValue)
+        {
+            var toNumber = request.ToNumber.Value;
+            query = query.Where(line => (line.VoucherHeader.VoucherNumber ?? line.VoucherHeader.SequenceNumber) <= toNumber);
+        }
+
+        if (request.AccountType.HasValue)
+        {
+            var acctType = request.AccountType.Value;
+            query = acctType switch
+            {
+                1 => query.Where(l => !l.SubsidiaryAccount.IsTemporary),
+                2 => query.Where(l => l.SubsidiaryAccount.IsTemporary),
+                _ => query
+            };
+        }
+
+        return query;
+    }
+
+    /// <summary>The label a line is grouped under for a given review level.</summary>
+    private static (string Code, string Name) LevelKey(ReviewLine line, int level) => level switch
+    {
+        1 => (line.GroupCode, line.GroupName),
+        2 => (line.GeneralCode, line.GeneralName),
+        3 => (line.SubsidiaryCode, line.SubsidiaryName),
+        4 => (line.DetailedCode ?? "(بدون تفصیلی)", line.DetailedName ?? "(بدون حساب تفصیلی)"),
+        5 or 6 => (line.FloatingCode ?? "(بدون شناور)", line.FloatingName ?? "(بدون شناور)"),
+        7 => (line.CurrencyCode ?? "(بدون ارز)", line.CurrencyName ?? "(بدون ارز)"),
+        8 or 9 => (line.DetailedCode ?? "(بدون پیگیری)", line.DetailedName ?? "(بدون پیگیری)"),
+        _ => (line.SubsidiaryCode, line.SubsidiaryName),
+    };
+
+    private static readonly System.Text.RegularExpressions.Regex SourceSplitter =
+        new(@"\s*,\s*", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Shared aggregation: filters → group by level → totals, journal sources and
+    /// line counts, as one GROUP BY in the database.
+    /// </summary>
+    private async Task<List<AccountReviewRowDto>> AggregateAsync(
+        IQueryable<VoucherLine> query,
+        int level,
+        bool withBalance,
+        CancellationToken ct)
+    {
+        var projected = ProjectLines(query);
+
+        // Journal names are aggregated in SQL (STRING_AGG) so the whole report is a
+        // single round-trip regardless of how many lines the range contains.
+        var grouped = await projected
+            .GroupBy(line => LevelKey(line, level))
+            .Select(g => new
+            {
+                g.Key.Code,
+                g.Key.Name,
+                Debit = g.Sum(x => x.Debit),
+                Credit = g.Sum(x => x.Credit),
+                LineCount = g.Count(),
+                JournalCodes = string.Join(",", g.Select(x => x.JournalCode).Distinct().OrderBy(c => c))
+            })
+            .ToListAsync(ct);
+
+        var rows = grouped
+            .Select(g => BuildRow(g.Code, g.Name, g.Debit, g.Credit, g.LineCount, g.JournalCodes, level))
+            .Where(r => !withBalance || r.Balance != 0)
+            .OrderBy(r => r.Code, StringComparer.Ordinal)
+            .ToList();
+        return rows;
+    }
+
+    private static AccountReviewRowDto BuildRow(
+        string? code, string? name, decimal debit, decimal credit, int lineCount, string journalCodes, int level)
+    {
+        var balance = debit - credit;
+        var codes = journalCodes
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return new AccountReviewRowDto
+        {
+            Code = code ?? string.Empty,
+            Name = name ?? string.Empty,
+            Debit = debit,
+            Credit = credit,
+            DebitBalance = balance > 0 ? balance : 0,
+            CreditBalance = balance < 0 ? Math.Abs(balance) : 0,
+            Balance = balance,
+            Level = level,
+            Source = string.Join("، ", codes.Select(c => GetSourceName(c, c)).Distinct()),
+            SourceCode = string.Join(",", codes),
+            Path = BuildAccountPath(code ?? string.Empty, level),
+            HasChildren = level < 4,
+            LineCount = lineCount,
+            BalanceNature = balance > 0 ? "بدهکار" : balance < 0 ? "بستانکار" : string.Empty,
+        };
+    }
+
+    public async Task<AccountReviewResult> GetAccountReviewAsync(AccountReviewRequest request, CancellationToken ct = default)
+    {
+        var (from, to) = await ResolveDateRangeAsync(request, ct);
+        var query = BuildBaseQuery(request, from, to);
+        var level = Math.Clamp(request.Level, 1, 9);
+        var rows = await AggregateAsync(query, level, request.WithBalance, ct);
+
+        return new AccountReviewResult
+        {
+            Rows = rows,
+            TotalDebit = rows.Sum(r => r.Debit),
+            TotalCredit = rows.Sum(r => r.Credit),
+            TotalDebitBalance = rows.Sum(r => r.DebitBalance),
+            TotalCreditBalance = rows.Sum(r => r.CreditBalance),
+            AccountPath = LevelName(level) + ": —",
+            FromDate = from,
+            ToDate = to,
+        };
+    }
+
+    public async Task<AccountReviewResult> GetChildAccountsAsync(AccountReviewRequest request, string parentCode, CancellationToken ct = default)
+    {
+        var (from, to) = await ResolveDateRangeAsync(request, ct);
+        var query = BuildBaseQuery(request, from, to);
+
+        // The request level is the PARENT level; its children are one level deeper.
+        var parentLevel = Math.Clamp(request.Level, 1, 9);
+        query = ApplyAccountFilter(query, parentLevel, parentCode);
+        var childLevel = Math.Min(parentLevel + 1, 9);
+        var rows = await AggregateAsync(query, childLevel, request.WithBalance, ct);
+
+        var parentName = await ResolveAccountNameAsync(parentLevel, parentCode, ct);
+
+        return new AccountReviewResult
+        {
+            Rows = rows,
+            TotalDebit = rows.Sum(r => r.Debit),
+            TotalCredit = rows.Sum(r => r.Credit),
+            TotalDebitBalance = rows.Sum(r => r.DebitBalance),
+            TotalCreditBalance = rows.Sum(r => r.CreditBalance),
+            AccountPath = LevelName(parentLevel) + ": " + parentCode + (string.IsNullOrEmpty(parentName) ? "" : " - " + parentName),
+            FromDate = from,
+            ToDate = to,
+        };
+    }
+
+    /// <summary>Restricts the lines to one account (by code) at the given hierarchy level.</summary>
+    private static IQueryable<VoucherLine> ApplyAccountFilter(IQueryable<VoucherLine> query, int level, string code) => level switch
+    {
+        1 => query.Where(l => l.SubsidiaryAccount.GeneralAccount.AccountGroup.Code == code),
+        2 => query.Where(l => l.SubsidiaryAccount.GeneralAccount.Code == code),
+        3 => query.Where(l => l.SubsidiaryAccount.Code == code),
+        4 => query.Where(l => l.DetailedAccount != null && l.DetailedAccount.Code == code),
+        5 or 6 => query.Where(l => l.FloatingDetailAccount != null && l.FloatingDetailAccount.Code == code),
+        7 => query.Where(l => l.Currency != null && l.Currency.Code == code),
+        8 or 9 => query.Where(l => l.DetailedAccount != null && l.DetailedAccount.Code == code),
+        _ => query.Where(l => l.SubsidiaryAccount.Code == code),
+    };
+
+    private async Task<string> ResolveAccountNameAsync(int level, string code, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return string.Empty;
+        return level switch
+        {
+            1 => await _context.AccountGroups.AsNoTracking().Where(a => a.Code == code).Select(a => a.Name).FirstOrDefaultAsync(ct) ?? string.Empty,
+            2 => await _context.GeneralAccounts.AsNoTracking().Where(a => a.Code == code).Select(a => a.Name).FirstOrDefaultAsync(ct) ?? string.Empty,
+            3 => await _context.SubsidiaryAccounts.AsNoTracking().Where(a => a.Code == code).Select(a => a.Name).FirstOrDefaultAsync(ct) ?? string.Empty,
+            4 or 8 or 9 => await _context.DetailedAccounts.AsNoTracking().Where(a => a.Code == code).Select(a => a.Name).FirstOrDefaultAsync(ct) ?? string.Empty,
+            5 or 6 => await _context.FloatingDetailAccounts.AsNoTracking().Where(a => a.Code == code).Select(a => a.Name).FirstOrDefaultAsync(ct) ?? string.Empty,
+            7 => await _context.Currencies.AsNoTracking().Where(a => a.Code == code).Select(a => a.Name).FirstOrDefaultAsync(ct) ?? string.Empty,
+            _ => string.Empty,
+        };
+    }
+
+    /// <summary>
+    /// دفتر ریز گردش یک حساب: مانده ابتدای دوره + گردش‌های بازه به ترتیب تاریخ،
+    /// با ماندهٔ روان که در سمت سرور محاسبه می‌شود.
+    /// </summary>
+    public async Task<List<TransactionRowDto>> GetTransactionsAsync(int level, string code, AccountReviewRequest filters, CancellationToken ct = default)
+    {
+        var (from, to) = await ResolveDateRangeAsync(filters, ct);
+        var safeLevel = Math.Clamp(level, 1, 9);
+
+        // Opening balance = everything posted on this account before the range.
+        var openingQuery = _context.VoucherLines
+            .AsNoTracking()
+            .Where(line =>
+                !line.VoucherHeader.IsMemo &&
+                line.VoucherHeader.VoucherDate < from &&
+                (line.VoucherHeader.Status == VoucherStatus.Permanent || line.VoucherHeader.Status == VoucherStatus.Posted));
+        openingQuery = ApplyAccountFilter(openingQuery, safeLevel, code);
+        var opening = await openingQuery
+            .GroupBy(_ => 1)
+            .Select(g => new { Debit = g.Sum(x => x.DebitAmount), Credit = g.Sum(x => x.CreditAmount) })
+            .FirstOrDefaultAsync(ct);
+        var openingBalance = (opening != null ? opening.Debit : 0m) - (opening != null ? opening.Credit : 0m);
+
+        // Ascending order: a ledger reads top-down and the running balance must
+        // accumulate in posting order (the previous version listed newest-first,
+        // which inverted every running balance in the UI).
+        var accountFilter = ApplyAccountFilter(BuildBaseQuery(filters, from, to), safeLevel, code);
+        var lines = await accountFilter
+            .OrderBy(l => l.VoucherHeader.VoucherDate)
+            .ThenBy(l => l.VoucherHeader.VoucherNumber ?? l.VoucherHeader.SequenceNumber)
+            .ThenBy(l => l.VoucherHeader.SequenceNumber)
+            .ThenBy(l => l.DisplayOrder)
+            .ThenBy(l => l.Id)
+            .Select(l => new
+            {
+                l.Id,
+                l.VoucherHeaderId,
+                l.DebitAmount,
+                l.CreditAmount,
+                l.Narration,
+                VoucherDate = l.VoucherHeader.VoucherDate,
+                VoucherNumber = l.VoucherHeader.VoucherNumber,
+                SequenceNumber = l.VoucherHeader.SequenceNumber,
+                Status = l.VoucherHeader.Status,
+                HeaderDescription = l.VoucherHeader.Description,
+                JournalCode = l.VoucherHeader.JournalType.Code,
+                JournalName = l.VoucherHeader.JournalType.Name,
+                SubsidiaryCode = l.SubsidiaryAccount.Code,
+                SubsidiaryName = l.SubsidiaryAccount.Name,
+                FloatingCode = l.FloatingDetailAccount != null ? l.FloatingDetailAccount.Code : null,
+                FloatingName = l.FloatingDetailAccount != null ? l.FloatingDetailAccount.Name : null,
+                DetailedCode = l.DetailedAccount != null ? l.DetailedAccount.Code : null,
+                DetailedName = l.DetailedAccount != null ? l.DetailedAccount.Name : null
+            })
+            .ToListAsync(ct);
+
+        var rows = new List<TransactionRowDto>(lines.Count);
+        var running = openingBalance;
+        foreach (var line in lines)
+        {
+            running += line.DebitAmount - line.CreditAmount;
+            rows.Add(new TransactionRowDto
+            {
+                VoucherLineId = line.Id,
+                VoucherHeaderId = line.VoucherHeaderId,
+                VoucherNumber = line.VoucherNumber ?? line.SequenceNumber,
+                SequenceNumber = line.SequenceNumber,
+                VoucherDate = ToJalaliString(line.VoucherDate),
+                Description = string.IsNullOrWhiteSpace(line.Narration) ? (line.HeaderDescription ?? string.Empty) : line.Narration,
+                HeaderDescription = line.HeaderDescription ?? string.Empty,
+                JournalType = GetSourceName(line.JournalCode, line.JournalName),
+                VoucherStatus = StatusNameFa(line.Status),
+                AccountCode = line.SubsidiaryCode,
+                AccountName = line.SubsidiaryName,
+                DetailCode = line.FloatingCode ?? line.DetailedCode ?? string.Empty,
+                DetailName = line.FloatingName ?? line.DetailedName ?? string.Empty,
+                Debit = line.DebitAmount,
+                Credit = line.CreditAmount,
+                Balance = running,
+                OpeningBalance = openingBalance,
+                SourceModule = line.JournalCode,
+                SourceEntityType = GetSourceEntityType(line.JournalCode),
+                SourceEntityId = null,
+            });
+        }
+
+        return rows;
+    }
+
+    public async Task<SourceDocumentDto?> GetSourceDocumentAsync(int voucherLineId, CancellationToken ct = default)
+    {
+        var line = await _context.VoucherLines
+            .AsNoTracking()
+            .Where(l => l.Id == voucherLineId)
+            .Select(l => new
+            {
+                l.VoucherHeaderId,
+                l.DebitAmount,
+                l.CreditAmount,
+                l.Narration,
+                JournalCode = l.VoucherHeader.JournalType.Code,
+                HeaderDescription = l.VoucherHeader.Description,
+                l.VoucherHeader.VoucherNumber,
+                l.VoucherHeader.SequenceNumber,
+                l.VoucherHeader.VoucherDate
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (line is null) return null;
+
+        var number = (line.VoucherNumber ?? line.SequenceNumber).ToString();
+        return new SourceDocumentDto
+        {
+            Module = GetSourceName(line.JournalCode, string.Empty),
+            EntityType = GetSourceEntityType(line.JournalCode),
+            DocumentNumber = number,
+            DocumentDate = line.VoucherDate,
+            Amount = line.DebitAmount > 0 ? line.DebitAmount : line.CreditAmount,
+            Description = line.Narration ?? line.HeaderDescription ?? string.Empty,
+            // The source document of a GL line is the voucher itself.
+            Url = "/Finance/Vouchers/Edit/" + line.VoucherHeaderId,
+        };
+    }
+
+    private static string LevelName(int level) => level switch
+    {
+        1 => "گروه",
+        2 => "کل",
+        3 => "معین",
+        4 => "تفصیلی",
+        5 => "شناور",
+        6 => "شناور ۲",
+        7 => "ارز",
+        8 => "پیگیری",
+        9 => "حساب تفصیلی",
+        _ => "حساب",
+    };
+
+    /// <summary>Persian label for a voucher status (shared by the review grids).</summary>
+    public static string StatusNameFa(VoucherStatus status) => status switch
+    {
+        VoucherStatus.Draft => "موقت",
+        VoucherStatus.Reviewed => "بررسی شده",
+        VoucherStatus.Approved => "تأیید شده",
+        VoucherStatus.Permanent => "قطعی",
+        VoucherStatus.Posted => "ثبت شده",
+        VoucherStatus.Reversed => "برگشت خورده",
+        VoucherStatus.Cancelled => "ابطال شده",
+        VoucherStatus.Rejected => "رد شده",
+        _ => status.ToString()
+    };
+
+    private static string BuildAccountPath(string code, int level) => LevelName(level) + ": " + code;
+    private static string GetSourceEntityType(string journalCode)
+    {
+        return journalCode switch
+        {
+            JournalTypeCodes.Sales => "فاکتور فروش",
+            JournalTypeCodes.Purchase => "فاکتور خرید",
+            JournalTypeCodes.Treasury => "دریافت/پرداخت",
+            JournalTypeCodes.Payroll => "حقوق و دستمزد",
+            JournalTypeCodes.General => "سند عمومی",
+            JournalTypeCodes.Closing => "بستن حساب",
+            JournalTypeCodes.Opening => "افتتاحیه",
+            JournalTypeCodes.Adjustment => "سند اصلاحی",
+            JournalTypeCodes.Contract => "قرارداد",
+            JournalTypeCodes.Waybill => "بارنامه",
+            JournalTypeCodes.Insurance => "حقوق و دستمزد",
+            _ => "سند عمومی",
+        };
+    }
+
+    private static string GetSourceName(string code, string fallback)
+    {
+        return code switch
+        {
+            JournalTypeCodes.Sales => "فاکتور فروش",
+            JournalTypeCodes.Purchase => "فاکتور خرید",
+            JournalTypeCodes.Treasury => "صندوق و بانک",
+            JournalTypeCodes.Payroll => "حقوق و دستمزد",
+            JournalTypeCodes.General => "سند عمومی",
+            JournalTypeCodes.Closing => "بستن حساب‌ها",
+            JournalTypeCodes.Opening => "افتتاحیه",
+            JournalTypeCodes.Adjustment => "سند اصلاحی",
+            JournalTypeCodes.Contract => "قراردادها",
+            JournalTypeCodes.Waybill => "بارنامه و حمل‌ونقل",
+            JournalTypeCodes.Insurance => "بیمه",
+            _ => fallback
+        };
+    }
+}

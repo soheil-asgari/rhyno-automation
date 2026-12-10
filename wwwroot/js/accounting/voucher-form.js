@@ -378,7 +378,8 @@
             return words.join(' و ') + ' ریال';
         }
 
-        function printVoucher() {
+        // ── Formal print/preview form ───────────────────────────────
+        function buildVoucherPrintHtml() {
             var state = store.getState();
             var doc = state.document;
             var totals = Utils.computeTotals(state.lines);
@@ -389,7 +390,7 @@
             var rows = state.lines.filter(function (l) {
                 return Utils.parseAmount(l.debit) || Utils.parseAmount(l.credit) || l.accountCode;
             });
-            if (!rows.length) { toast('سندی برای چاپ وجود ندارد.', 'danger'); return; }
+            if (!rows.length) return null;
 
             var esc = Utils.escapeHtml;
             var rowHtml = rows.map(function (l, i) {
@@ -464,13 +465,67 @@
                 '<span>تهیه‌شده توسط سامانه ریـنو</span></div>' +
                 '</div></body></html>';
 
+            return { html: html, journalName: journalName, rows: rows, totals: totals };
+        }
+
+        function printVoucher() {
+            var built = buildVoucherPrintHtml();
+            if (!built) { toast('سندی برای چاپ وجود ندارد.', 'danger'); return; }
             var w = root.open('', '_blank');
             if (!w) { toast('پنجره چاپ مسدود شده است.', 'danger'); return; }
-            w.document.write(html);
+            w.document.write(built.html);
             w.document.close();
             w.focus();
             w.addEventListener('load', function () { w.print(); });
             setTimeout(function () { try { w.print(); } catch (e) { /* already printing */ } }, 350);
+        }
+
+        // ── Preview before save (Rahkaran-style formal preview) ─────
+        function previewVoucher() {
+            var built = buildVoucherPrintHtml();
+            if (!built) { toast('سندی برای پیش‌نمایش وجود ندارد.', 'danger'); return; }
+
+            var overlay = qs('#accPreviewOverlay');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.id = 'accPreviewOverlay';
+                overlay.className = 'acc-preview-overlay';
+                overlay.innerHTML =
+                    '<div class="acc-preview-modal" role="dialog" aria-modal="true" aria-label="پیش‌نمایش سند">' +
+                    '<header class="acc-preview-head">' +
+                    '<span class="acc-preview-title">' +
+                    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' +
+                    '<span>پیش‌نمایش سند</span></span>' +
+                    '<span class="acc-preview-tools">' +
+                    '<button type="button" class="acc-btn acc-btn-sm acc-btn-success" data-preview="print">چاپ</button>' +
+                    '<button type="button" class="acc-btn acc-btn-sm" data-preview="close">بستن</button>' +
+                    '</span></header>' +
+                    '<iframe class="acc-preview-frame" title="پیش‌نمایش سند"></iframe>' +
+                    '</div>';
+                document.body.appendChild(overlay);
+                overlay.addEventListener('click', function (e) {
+                    var act = e.target.closest('[data-preview]');
+                    if (act && act.getAttribute('data-preview') === 'print') {
+                        var frame = qs('iframe', overlay);
+                        try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (err) { /* noop */ }
+                        return;
+                    }
+                    if (!act && e.target !== overlay) return;
+                    closePreview();
+                });
+                document.addEventListener('keydown', function accPreviewEsc(e) {
+                    if (e.key === 'Escape' && !qs('#accPreviewOverlay[hidden]')) {
+                        var ov = qs('#accPreviewOverlay');
+                        if (ov && !ov.hidden) closePreview();
+                    }
+                });
+            }
+
+            function closePreview() { overlay.hidden = true; }
+
+            var frame = qs('iframe', overlay);
+            frame.srcdoc = built.html;
+            overlay.hidden = false;
         }
 
         // ── Lifecycle actions (post / reverse / void / copy) ────────
@@ -638,6 +693,7 @@
         bindAction('saveAndNew', function () { save(true); });
         bindAction('reset', resetForm);
         bindAction('print', printVoucher);
+        bindAction('preview', previewVoucher);
         bindAction('post', postVoucherAction);
         bindAction('reverse', reverseVoucherAction);
         bindAction('void', voidVoucherAction);
@@ -683,11 +739,30 @@
             });
         });
 
-        // Keyboard shortcuts
+        // Keyboard shortcuts (Rahkaran-style)
         document.addEventListener('keydown', function (e) {
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            var key = (e.key || '').toLowerCase();
+            if ((e.ctrlKey || e.metaKey) && key === 's') {
                 e.preventDefault();
                 save(false);
+            } else if ((e.ctrlKey || e.metaKey) && key === 'p') {
+                e.preventDefault();
+                previewVoucher();
+            } else if (key === 'insert' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                var tag = (document.activeElement && document.activeElement.tagName) || '';
+                if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+                    e.preventDefault();
+                    if (grid) grid.addRow();
+                }
+            } else if ((e.ctrlKey || e.metaKey) && key === 'd') {
+                var t = (document.activeElement && document.activeElement.tagName) || '';
+                if (t !== 'INPUT' && t !== 'TEXTAREA') {
+                    e.preventDefault();
+                    if (grid) grid.duplicate();
+                }
+            } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'p') {
+                e.preventDefault();
+                printVoucher();
             }
         });
 

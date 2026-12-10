@@ -94,6 +94,69 @@ var VoucherGrid = (function () {
             });
         });
 
+        // جستجوی سریع سراسری (Rahkaran-style quick search)
+        var quickSearch = document.createElement('div');
+        quickSearch.className = 'rk-quick-search';
+        quickSearch.innerHTML =
+            '<input type="text" id="rkQuickSearch" placeholder="جستجوی سریع: شماره سند، شرح، صادرکننده… (Ctrl+F)" autocomplete="off" />' +
+            '<button type="button" id="rkQuickSearchClear" title="پاک کردن">✕</button>';
+        var toolbarContainer = document.querySelector('.rk-toolbar-container');
+        if (toolbarContainer) toolbarContainer.parentNode.insertBefore(quickSearch, toolbarContainer);
+
+        var qsInput = $('rkQuickSearch');
+        var qsTimer = null;
+        if (qsInput) {
+            qsInput.addEventListener('input', function () {
+                clearTimeout(qsTimer);
+                var term = qsInput.value.trim();
+                qsTimer = setTimeout(function () {
+                    state.filters = {};
+                    filterInputs.forEach(function (inp) { inp.value = ''; });
+                    if (term) state.filters.quickSearch = term;
+                    state.page = 1;
+                    loadData();
+                }, 350);
+            });
+        }
+        var qsClear = $('rkQuickSearchClear');
+        if (qsClear) {
+            qsClear.addEventListener('click', function () {
+                qsInput.value = '';
+                delete state.filters.quickSearch;
+                state.page = 1;
+                loadData();
+            });
+        }
+
+        // میان‌برهای صفحه‌کلید فهرست اسناد
+        document.addEventListener('keydown', function (e) {
+            var key = (e.key || '').toLowerCase();
+            if ((e.ctrlKey || e.metaKey) && key === 'f') {
+                e.preventDefault();
+                if (qsInput) { qsInput.focus(); qsInput.select(); }
+            } else if ((e.ctrlKey || e.metaKey) && key === 'enter') {
+                e.preventDefault();
+                if (state.selectedId) openTab('/Finance/Vouchers/Edit/' + state.selectedId, 'ویرایش سند', 'bi-pencil');
+            } else if (key === 'insert' && !e.ctrlKey && !e.metaKey) {
+                var tag = (document.activeElement && document.activeElement.tagName) || '';
+                if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+                    e.preventDefault();
+                    var btnNew = $('btnNewVoucher');
+                    if (btnNew) btnNew.click();
+                }
+            } else if (key === 'f5' || key === 'f12') {
+                e.preventDefault();
+                loadData();
+            }
+        });
+
+        // جمع کل مبالغ (نوار وضعیت پایین)
+        var totalAmountEl = document.createElement('span');
+        totalAmountEl.id = 'vTotalAmount';
+        totalAmountEl.className = 'rk-record-count';
+        var statusBar = document.querySelector('.rk-bottom-status-bar');
+        if (statusBar) statusBar.insertBefore(totalAmountEl, statusBar.firstChild);
+
         // گروه‌بندی: درگ عنوان ستون به پنل گروه‌بندی
         var groupPanel = $('rkGroupPanel');
         var groupedColumn = null;
@@ -473,6 +536,7 @@ var VoucherGrid = (function () {
         Object.keys(state.filters).forEach(function (k) {
             if (state.filters[k]) params.append(k, state.filters[k]);
         });
+        if (state.filters.quickSearch) params.append('quickSearch', state.filters.quickSearch);
 
         fetch('/api/vouchers/list?' + params.toString())
             .then(function (res) {
@@ -485,7 +549,9 @@ var VoucherGrid = (function () {
             })
             .then(function (data) {
                 state.totalCount = data.totalCount || 0;
+                state.lastItems = data.items || [];
                 renderTable(data.items || []);
+                renderTotalAmount();
                 updatePager();
             })
             .catch(function (error) {
@@ -494,6 +560,14 @@ var VoucherGrid = (function () {
                 }
                 updatePager();
             });
+    }
+
+    function renderTotalAmount() {
+        var el = $('vTotalAmount');
+        if (!el) return;
+        var items = state.lastItems || [];
+        var sum = items.reduce(function (s, v) { return s + (Number(v.totalAmount) || 0); }, 0);
+        el.textContent = 'جمع مبالغ صفحه: ' + formatNum(sum);
     }
 
     function renderTable(items) {

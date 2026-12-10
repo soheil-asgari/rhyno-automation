@@ -329,25 +329,44 @@
     }
 
     function printReport() {
-        const win = window.open('', '_blank', 'width=900,height=700');
+        const win = window.open('', '_blank', 'width=980,height=740');
         if (!win) return;
         const rows = state.rows.map(r => `<tr>
             <td>${r.code || ''}</td>
             <td>${r.name || ''}</td>
-            <td style="text-align:left">${formatNumber(r.debit)}</td>
-            <td style="text-align:left">${formatNumber(r.credit)}</td>
-            <td style="text-align:left">${formatNumber(r.debitBalance || 0)}</td>
-            <td style="text-align:left">${formatNumber(r.creditBalance || 0)}</td>
+            <td class="num">${formatNumber(r.debit)}</td>
+            <td class="num">${formatNumber(r.credit)}</td>
+            <td class="num">${formatNumber(r.debitBalance || 0)}</td>
+            <td class="num">${formatNumber(r.creditBalance || 0)}</td>
         </tr>`).join('');
-        win.document.write(`<html dir="rtl"><head><title>مرور حساب‌ها</title>
-            <style>body{font-family:Vazir,Tahoma;padding:20px}table{width:100%;border-collapse:collapse;font-size:12px}
-            th,td{border:1px solid #ccc;padding:6px 8px;text-align:right}th{background:#f1f5f9}
-            .num{text-align:left}</style></head><body>
+        const totalDebit = state.rows.reduce((s, r) => s + (r.debit || 0), 0);
+        const totalCredit = state.rows.reduce((s, r) => s + (r.credit || 0), 0);
+        const totalDebitBal = state.rows.reduce((s, r) => s + (r.debitBalance || 0), 0);
+        const totalCreditBal = state.rows.reduce((s, r) => s + (r.creditBalance || 0), 0);
+        win.document.write(`<html dir="rtl"><head><meta charset="utf-8"><title>مرور حساب‌ها</title>
+            <style>@page{size:A4 landscape;margin:12mm;}
+            body{font-family:Vazirmatn,Tahoma;padding:16px;font-size:12px}
+            h2{text-align:center;margin:0 0 4px}
+            .sub{text-align:center;color:#555;font-size:11px;margin-bottom:14px}
+            table{width:100%;border-collapse:collapse;font-size:12px}
+            th,td{border:1px solid #999;padding:5px 8px;text-align:right}
+            th{background:#e8ecf2;font-weight:700}
+            .num{text-align:left;font-variant-numeric:tabular-nums}
+            tfoot td{background:#f3f5f8;font-weight:800}
+            .foot{margin-top:10px;font-size:10px;color:#555;display:flex;justify-content:space-between}
+            </style></head><body>
             <h2>مرور حساب‌ها — ${levelNames[state.level]}</h2>
-            <table><thead><tr><th>کد</th><th>عنوان</th><th class="num">بدهکار</th><th class="num">بستانکار</th><th class="num">مانده بدهکار</th><th class="num">مانده بستانکار</th></tr></thead>
-            <tbody>${rows}</tbody></table></body></html>`);
+            <div class="sub">سطح: ${levelNames[state.level]} — تعداد ردیف: ${formatNumber(state.rows.length)}</div>
+            <table><thead><tr><th>کد</th><th>عنوان</th><th class="num">گردش بدهکار</th><th class="num">گردش بستانکار</th><th class="num">مانده بدهکار</th><th class="num">مانده بستانکار</th></tr></thead>
+            <tbody>${rows}</tbody>
+            <tfoot><tr><td colspan="2">جمع کل</td>
+            <td class="num">${formatNumber(totalDebit)}</td>
+            <td class="num">${formatNumber(totalCredit)}</td>
+            <td class="num">${formatNumber(totalDebitBal)}</td>
+            <td class="num">${formatNumber(totalCreditBal)}</td></tr></tfoot></table>
+            <div class="foot"><span>تاریخ چاپ: ${new Date().toLocaleDateString('fa-IR')}</span><span>سامانه مالی ریـنو</span></div>
+            <script>window.onload=function(){window.print();}<\/script></body></html>`);
         win.document.close();
-        win.print();
     }
 
     function exportCsv() {
@@ -362,6 +381,28 @@
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = 'account-review.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+    }
+
+    function exportExcel() {
+        if (!state.rows.length) { return; }
+        const rowsHtml = state.rows.map(r => `<tr>
+            <td>${r.code || ''}</td><td>${r.name || ''}</td>
+            <td>${r.debit || 0}</td><td>${r.credit || 0}</td>
+            <td>${r.debitBalance || 0}</td><td>${r.creditBalance || 0}</td>
+            <td>${r.source || ''}</td></tr>`).join('');
+        const headers = ['کد', 'عنوان', 'بدهکار', 'بستانکار', 'مانده بدهکار', 'مانده بستانکار', 'منبع'];
+        const html = '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8" />' +
+            '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>' +
+            '<x:Name>مرور حساب‌ها</x:Name><x:WorksheetOptions><x:DisplayRightToLeft/></x:WorksheetOptions>' +
+            '</x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head>' +
+            '<body><table border="1"><thead><tr>' +
+            headers.map(h => `<th>${h}</th>`).join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table></body></html>';
+        const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'account-review.xls';
         a.click();
         URL.revokeObjectURL(a.href);
     }
@@ -387,6 +428,23 @@
         // Print & export
         $('btnPrint').addEventListener('click', printReport);
         $('btnExport').addEventListener('click', exportCsv);
+
+        // Context menu / toolbar: خروجی اکسل با کلیک راست یا دوبار کلیک روی دکمه خروجی
+        $('btnExport').addEventListener('dblclick', exportExcel);
+        $('btnExport').title = 'خروجی CSV (کلیک) / اکسل (دوبار کلیک)';
+
+        // Drill-back with Backspace (وقتی فوکوس در ورودی نیست)
+        document.addEventListener('keydown', (e) => {
+            const tag = (document.activeElement && document.activeElement.tagName) || '';
+            if (e.key === 'Backspace' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+                e.preventDefault();
+                goBack();
+            }
+        });
+
+        // Drill-back button
+        const drillBack = $('btnDrillBack');
+        if (drillBack) drillBack.addEventListener('click', goBack);
 
         // Transactions modal
         $('btnTransactions').addEventListener('click', showTransactions);
